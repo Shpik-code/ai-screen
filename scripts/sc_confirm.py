@@ -48,13 +48,16 @@ def ask(title, text, preview=None, timeout=120, hint=None):
     """Returns (approved, method). `preview` is a PIL image or None.
 
     While the dialog is up, injected (synthetic) mouse and keyboard input is dropped on
-    Windows, so only a real person can press its buttons.
+    Windows and noticed on Linux/X11, so only a real person can approve.
     """
     import sc_guard
     with sc_guard.block_injected_input() as guard:
         if not guard.ok:  # fail closed: without the guard a synthetic click could press "Allow"
             return False, "input guard could not start"
-        return _ask(title, text, preview, timeout, hint)
+        approved, method = _ask(title, text, preview, timeout, hint)
+        if approved and guard.injected():
+            return False, f"{method} (synthetic input while the dialog was open)"
+        return approved, method
 
 
 def _ask(title, text, preview, timeout, hint):

@@ -14,7 +14,7 @@ from sc_common import Denied, Fail
 import sc_i18n
 from sc_i18n import T
 
-VERSION = "2.2.0"
+VERSION = "2.2.1"
 IS_WIN = sys.platform == "win32"
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE_DIR = (os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "screenctl") if IS_WIN

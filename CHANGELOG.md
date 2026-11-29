@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.1
+
+- Linux/X11: an "Allow" given while synthetic input (XTEST: xdotool, screenctl, any other tool) was
+  on the screen is refused, so the agent cannot approve its own request there either. Checked
+  against a real X server (Xvfb + xdotool) in CI.
+- The app shows a request only after the input guard is watching it.
+
 ## 2.2.0
 
 First public release.

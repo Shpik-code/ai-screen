@@ -16,8 +16,11 @@ that uses the tool (the `screenctl` CLI or the MCP server) and may be confused o
 - Input goes only to the allowed window and its own dialogs. If another window covers the point, or
   the window loses focus while typing, the action stops.
 - `Ctrl+Alt+Q`, the app's stop button or the pointer in a monitor's top-left corner pauses the agent.
-- On Windows, synthetic mouse and keyboard input is blocked while a permission request is on screen,
-  so the agent cannot click "Allow" itself.
+- The agent cannot click "Allow" itself. On Windows, synthetic mouse and keyboard input is dropped
+  while a permission request is on screen. On Linux/X11 the guard watches XInput2 raw events: if any
+  click, key or pointer move comes from the XTEST device (xdotool, screenctl, any other tool) while
+  the request is open, the answer is turned into "deny". Moving the pointer without a click
+  (SetCursorPos, XWarpPointer, `xdotool mousemove`) is not counted on either system.
 - Access is tied to the process that owns the window (pid and start time).
 - Win, Alt+Tab, Alt+F4, Ctrl+Esc, Ctrl+Shift+Esc and Alt+Esc are refused; `goto` opens only
   http(s) addresses.
@@ -36,8 +39,9 @@ that uses the tool (the `screenctl` CLI or the MCP server) and may be confused o
   agent in `SKILL.md`, not checks in the code.
 - **Pixels.** Password field values are never read through the accessibility API, but a screenshot
   shows whatever is visible on screen.
-- Windows running as administrator, UAC prompts and Wayland sessions are out of reach. On Linux there
-  is no block of synthetic input while a request is shown.
+- Windows running as administrator, UAC prompts and Wayland sessions are out of reach. On Linux,
+  input from a virtual uinput device (needs root or access to /dev/uinput) looks like a real keyboard
+  and mouse to the guard.
 
 ## Data
 

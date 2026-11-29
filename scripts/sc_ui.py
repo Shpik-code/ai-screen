@@ -196,14 +196,26 @@ class Panel:
             return None
         return req
 
+    def visible_request(self):
+        """The request is shown only once the input guard watches it (or failed to start: then
+        any "Allow" is refused in answer()), so no synthetic click can slip in before the guard."""
+        req = self.request()
+        if req and getattr(self, "guard_for", None) != req["id"]:
+            return None
+        return req
+
     def answer(self, body):
         req = self.request()
         if not req or body.get("id") != req["id"]:
             raise Fail("this request is no longer waiting")
         ok = bool(body.get("ok"))
-        if ok and core.IS_WIN and not getattr(self, "guard_ok", False):
+        guard = getattr(self, "guard", None)
+        if ok and (guard is None or getattr(self, "guard_for", None) != req["id"] or not guard.ok):
             ok = False  # fail closed: without the input guard a synthetic click could have pressed "Allow"
             core.log("panel: input guard is not active; the request was refused")
+        elif ok and guard.injected():
+            ok = False
+            core.log("panel: synthetic input appeared while the request was open; the request was refused")
         tmp = core.ANSWER_FILE + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump({"id": req["id"], "ok": ok, "at": time.time()}, f)
@@ -327,7 +339,7 @@ def make_handler(panel):
                 if u.path == "/api/settings":
                     return self._send(200, panel.settings())
                 if u.path == "/api/request":
-                    return self._send(200, {"request": panel.request()})
+                    return self._send(200, {"request": panel.visible_request()})
                 if u.path == "/api/shots":
                     return self._send(200, panel.shots())
                 if u.path == "/thumb":
@@ -425,21 +437,26 @@ def _asker_alive(req):
 
 
 def guard_requests(srv, panel):
-    """While a permission request waits for the user, synthetic input is dropped (Windows)."""
+    """While a permission request waits for the user, synthetic input is dropped (Windows) or
+    noticed (Linux/X11). Each request gets a fresh guard, started before the request is shown."""
     import sc_guard
-    blocker = None
+    blocker, watching = None, None
     try:
         while not getattr(srv, "_stopping", False):
-            pending = _asker_alive(panel.request())
-            if pending and blocker is None:
-                blocker = sc_guard.block_injected_input().start()
-            elif not pending and blocker is not None:
-                blocker.stop()
-                blocker = None
-            panel.guard_ok = bool(blocker and blocker.ok)
+            req = panel.request()
+            want = req["id"] if _asker_alive(req) else None
+            if want != watching:
+                panel.guard_for = None
+                if blocker is not None:
+                    blocker.stop()
+                    blocker = None
+                if want is not None:
+                    blocker = sc_guard.block_injected_input().start()
+                panel.guard, watching = blocker, want
+                panel.guard_for = want
             time.sleep(0.1)
     finally:
-        panel.guard_ok = False
+        panel.guard_for = None
         if blocker is not None:
             blocker.stop()
 
