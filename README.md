@@ -12,12 +12,14 @@ Windows 10/11 and Linux (X11). It plugs into Claude Code as a skill, into anythi
 
 [Русская версия](README.ru.md)
 
-![The agent fills in an order in a desktop app: types into fields by their labels, adds a line, saves, highlights the total](assets/demo-desktop.gif)
+![The agent fills in an order in a desktop app: types into fields by their labels, adds a line, saves, highlights the total](docs/media/demo-desktop.gif)
 
 ## How it works
 
 Before the agent touches a window, ai-screen asks you. Click Allow and a thin glowing frame appears
 around that window: the agent works there and nowhere else. Ctrl+Alt+Q stops it at any moment.
+
+![The permission request: the agent asks for one window, you allow or deny](docs/media/ui-consent-en.png)
 
 Most of the time the agent doesn't need screenshots at all. Windows already describe themselves
 through the accessibility API (the same one screen readers use), so ai-screen gives the agent a plain
@@ -26,7 +28,7 @@ of guessing pixels, and it can send a few steps at once with a check after each,
 stops the chain instead of clicking on blindly. Screenshots and OCR are still there for charts,
 pictures and apps that draw everything themselves. Asking for one element costs about 10 tokens, a
 screenshot of the same window 400 to 1,400; dumping a whole big window as text isn't cheaper than a
-screenshot, so the agent mostly asks for what it needs. Numbers: [bench/RESULTS.md](bench/RESULTS.md).
+screenshot, so the agent mostly asks for what it needs.
 
 How is this different from Playwright MCP, browser-use and friends? Those drive a browser they launch
 themselves. ai-screen works in the windows you already have open, desktop apps included, and with your
@@ -35,7 +37,7 @@ the exception.
 
 The same in a browser: the agent searches a shop page, adds headphones to the cart and finds the new total.
 
-![The agent in a browser: search, add to cart, select the new total](assets/demo.gif)
+![The agent in a browser: search, add to cart, select the new total](docs/media/demo.gif)
 
 ## Getting started
 
@@ -117,6 +119,12 @@ screenctl done                          # frame off, access closed, screenshots 
 
 `screenctl --help` has the rest. [SKILL.md](SKILL.md) is the guide the agent reads, worth a look if
 you want to know how it's told to behave.
+
+You can also pick the window for the agent, watch the log and stop it from the ai-screen app. Too lazy
+to answer a request for every window? Pick the whole screen or one monitor there, and the agent moves
+between its windows without asking:
+
+![The ai-screen control app: window previews, the current target, the stop button](docs/media/ui-app-main-en.png)
 
 ## Is it safe?
 
