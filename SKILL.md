@@ -129,6 +129,16 @@ in a browser: `see --role tabitem` and `click --text` on likely tabs → `find`.
 exit 4 → read the output → an error on the page: `highlight --text '…'` + a description → go on. Finally
 a report: what was checked, what is broken (a `shot` is fine here as evidence), `done`.
 
+**"Make / fill in X in an app"** (a table in Excel, a text in Word or Notepad, "so I can see"): do it
+**in the app, on screen**. Do not generate the file with a library (openpyxl, python-docx…) instead:
+the user wants to watch it happen, and installing packages is slow. The app is not open → start it
+from the shell (Windows: `start excel`, `start winword`, `start notepad`; Linux: the app's command),
+then `windows excel` → `select window excel` → a blank document (`see --filter 'Blank|Пустая'` →
+`click --text …`). A table: click the first cell and type whole rows at once, Tab moves right and
+Enter goes to the next row: `printf 'Name\tQty\tPrice\nApples\t3\t1.20\n' | screenctl type -`.
+Check with `see`/`find` (Excel cells read as `dataitem "B2" ="3"`), highlight the result, `done`.
+Do not save, overwrite or close the user's files without asking.
+
 ## Rules
 
 - Access to a window is not permission for anything **irreversible**. Before submitting forms, sending
