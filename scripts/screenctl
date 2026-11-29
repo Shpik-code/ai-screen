@@ -1,0 +1,15 @@
+#!/bin/sh
+# Launcher for Linux and Git Bash on Windows: finds a working Python 3.8+
+# in the same order as screenctl.cmd and install.ps1 (py -3, python, python3).
+d=$(dirname "$0")
+try() {
+  command -v "$1" >/dev/null 2>&1 || return 1
+  # skip the Microsoft Store stub and Python 2, which exist but do not fit
+  "$@" -c 'import sys; sys.exit(sys.version_info < (3, 8))' >/dev/null 2>&1
+}
+if try py -3; then exec py -3 "$d/screenctl.py" "$@"; fi
+for p in python python3; do
+  if try "$p"; then exec "$p" "$d/screenctl.py" "$@"; fi
+done
+echo "screenctl: Python 3.8+ not found" >&2
+exit 127

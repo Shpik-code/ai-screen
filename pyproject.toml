@@ -1,0 +1,54 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ai-screen"
+dynamic = ["version"]
+description = "Let AI agents work in any open window on Windows and Linux: read it as text, click and type by labels, with one-time per-window consent."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+authors = [{ name = "Shpik-code" }]
+keywords = ["mcp", "computer-use", "ai-agent", "desktop-automation", "ui-automation", "accessibility", "claude-code"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: Microsoft :: Windows :: Windows 10",
+    "Operating System :: Microsoft :: Windows :: Windows 11",
+    "Operating System :: POSIX :: Linux",
+    "Topic :: Desktop Environment",
+    "Topic :: Software Development :: Testing",
+]
+dependencies = [
+    "Pillow>=9.1",
+    "python-xlib>=0.33; sys_platform == 'linux'",
+]
+
+[project.optional-dependencies]
+app = ["pywebview>=5"]
+ocr = [
+    "winrt-Windows.Media.Ocr; sys_platform == 'win32'",
+    "winrt-Windows.Graphics.Imaging; sys_platform == 'win32'",
+    "winrt-Windows.Storage.Streams; sys_platform == 'win32'",
+    "winrt-Windows.Globalization; sys_platform == 'win32'",
+    "winrt-Windows.Foundation; sys_platform == 'win32'",
+    "winrt-Windows.Foundation.Collections; sys_platform == 'win32'",
+]
+
+[project.scripts]
+screenctl = "ai_screen.__main__:screenctl"
+ai-screen-mcp = "ai_screen.__main__:mcp"
+
+[project.urls]
+Homepage = "https://github.com/Shpik-code/ai-screen"
+Issues = "https://github.com/Shpik-code/ai-screen/issues"
+
+[tool.setuptools]
+packages = ["ai_screen"]
+package-dir = { "ai_screen" = "scripts" }
+
+[tool.setuptools.package-data]
+ai_screen = ["ui/*", "SKILL.md", "assets/*"]
+
+[tool.setuptools.dynamic]
+version = { attr = "ai_screen.sc_core.VERSION" }

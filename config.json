@@ -1,0 +1,13 @@
+{
+  "confirm": "window",
+  "session_minutes": 10,
+  "dialog_timeout_s": 120,
+  "stop_hotkey": "ctrl+alt+q",
+  "overlay": true,
+  "overlay_idle_minutes": 10,
+  "mouse_glide": true,
+  "mouse_speed": 1.0,
+  "scroll_speed": 1.0,
+  "typing_speed": 1.0,
+  "overlay_style": "cosmic"
+}

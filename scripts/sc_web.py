@@ -1,0 +1,274 @@
+"""Web pages, fast: the whole page as text, the address, opening an address, bringing a place into view.
+
+url               — the address of the page in the target browser window
+page [--grep RE]  — every text/link/button of the page, also the parts scrolled out of view, with where
+                    they are ("↓ ~1240 px"): what F12 would show, read in one call, logged-in pages too
+goto URL          — Ctrl+L, type the address, Enter, wait for the page (http/https only)
+reveal --text T   — scroll with the wheel, visibly, until T is in the middle of the page
+
+`click/highlight/mark --text` scroll to a found element by themselves (reveal_to) when it is out of view.
+"""
+
+import re
+import time
+
+import sc_core as core
+import sc_perceive as sp
+import sc_text as st
+from sc_common import Fail
+from sc_core import Plan
+from sc_i18n import T
+
+ADDRESS_NAMES = ("address and search bar", "адресная строка", "search or enter address", "search with google or enter address",
+                 "введите поисковый запрос или адрес", "поиск или адрес", "address bar")
+URL_RE = re.compile(r"^[a-z][a-z0-9+.-]*:(//)?\S+$|^[\w.-]+\.[a-z]{2,}(:\d+)?(/\S*)?$", re.I)
+SAFE_SCHEMES = ("http://", "https://")
+PAGE_TEXT_MAX = 300      # characters of one element shown by `page`
+REVEAL_STEPS = 14        # wheel bursts before giving up
+WHEEL_PX = 100           # page pixels per wheel click in Chromium/Firefox at 100 % (a guess; we re-read anyway)
+MAX_TICKS = 10
+SETTLE_S = 1.2           # smooth scrolling in Chromium/Edge takes a few hundred ms to finish
+SETTLE_POLL_S = 0.12
+GOTO_TIMEOUT_S = 20
+
+
+# ---------------------------------------------------------------- reading the browser
+
+def document_of(els):
+    """The biggest `document` element: the page itself (not a frame inside it)."""
+    docs = [e for e in els if e.get("role") == "document"]
+    return max(docs, key=lambda e: e["w"] * e["h"]) if docs else None
+
+
+def address_bar(els):
+    for e in els:
+        if e.get("role") in ("edit", "combobox") and any(n in sp.norm(e.get("name")) for n in ADDRESS_NAMES):
+            return e
+    doc = document_of(els)
+    top = doc["y"] if doc else None
+    for e in els:  # a toolbar edit above the page whose value looks like an address
+        if e.get("role") == "edit" and URL_RE.match((e.get("value") or "").strip()) \
+                and (top is None or e["y"] + e["h"] <= top + 2):
+            return e
+    return None
+
+
+def current_url(els):
+    doc = document_of(els)
+    for v in ((doc or {}).get("value"), (address_bar(els) or {}).get("value")):
+        v = (v or "").strip()
+        if v and URL_RE.match(v):
+            return v
+    return None
+
+
+def _page_rect(t, els):
+    doc = document_of(els)
+    if doc and doc["w"] > 50 and doc["h"] > 50:
+        return {k: doc[k] for k in ("x", "y", "w", "h")}
+    return {k: t[k] for k in ("x", "y", "w", "h")}
+
+
+def _where(el, view):
+    if sp.visible_in(el, view):
+        return None
+    cy = el["y"] + el["h"] / 2
+    if cy >= view["y"] + view["h"]:
+        return f"↓ ~{round(cy - view['y'] - view['h'], -1):.0f}px"
+    if cy < view["y"]:
+        return f"↑ ~{round(view['y'] - cy, -1):.0f}px"
+    return "→" if el["x"] >= view["x"] + view["w"] else "←"
+
+
+# ---------------------------------------------------------------- url / page
+
+def plan_url(c, args):
+    tgt = core.resolve_target(c)
+
+    def run():
+        t = st.front(c, args)
+        els, _ = st.read_elements(c, t, ocr="never", args=args)
+        url = current_url(els)
+        print(f"url: {url}" if url else "url: unknown (not a browser, or the address bar is hidden)")
+        if t["kind"] == "window":
+            print(f"title: {t.get('title', '')}")
+    return Plan(T(f"Get the address of the open page: {core.target_name(tgt)}.",
+                  f"Узнать адрес открытой страницы: {core.target_name(tgt)}."), run, label="url")
+
+
+def plan_page(c, args):
+    tgt = core.resolve_target(c)
+    rx = core.safe_regex(args.grep) if args.grep else None
+
+    def run():
+        t = st.front(c, args)
+        visible, src = st.read_elements(c, t, ocr="never", args=args)
+        if not visible:
+            raise st.NotMet("no page text readable (not a browser page, or graphics only); use `see`/`shot`")
+        view = _page_rect(t, visible)
+        chrome = {(e["x"], e["y"], e["w"], e["h"], e.get("name")) for e in visible if not sp.visible_in(e, view)}
+        allels, _ = st.read_elements(c, t, ocr="never", offscreen=True, args=args)
+        to_shot = st.ensure_coords(c, t)
+        c.save()
+        out, last = [], None
+        for e in allels:
+            key = (e["x"], e["y"], e["w"], e["h"], e.get("name"))
+            name = " ".join(str(e.get("name") or e.get("value") or "").split())
+            if key in chrome or not name or e.get("role") in ("document", "pane", "window") or name == last:
+                continue
+            last = name
+            if rx and not rx.search(name):
+                continue
+            where = _where(e, view)
+            if where is None:
+                cx, cy = to_shot(sp.center(e))
+                where = f"{cx:.0f},{cy:.0f}"
+            txt = name if len(name) <= PAGE_TEXT_MAX else name[:PAGE_TEXT_MAX - 1] + "…"
+            out.append(f"{e.get('role')} [{where}] {txt}")
+        print(f"page: {current_url(visible) or '?'} — {len(out)} items via {src}; "
+              "[x,y] = on screen (shot px), [↓ ~N px] = scroll down to see it")
+        for ln in out[:args.limit]:
+            print(ln)
+        if len(out) > args.limit:
+            print(f"… {len(out) - args.limit} more: --grep RE or --limit N")
+    return Plan(T(f"Read all text of the page, including the part not scrolled to yet: {core.target_name(tgt)}.",
+                  f"Прочитать весь текст страницы, включая не прокрученную часть: {core.target_name(tgt)}."),
+                run, label="page")
+
+
+# ---------------------------------------------------------------- goto
+
+def normalize_url(raw):
+    u = raw.strip()
+    # a scheme is "name:" not followed by a digit ("localhost:3000" is a host with a port)
+    if re.match(r"^[a-z][a-z0-9+.-]*:(?!\d)", u, re.I) and not u.lower().startswith(SAFE_SCHEMES):
+        raise Fail(f"only http(s) addresses can be opened: {raw}")
+    if not u.lower().startswith(SAFE_SCHEMES):  # local servers rarely have TLS; the internet does
+        host = re.split(r"[/:?#]", u, maxsplit=1)[0].lower()
+        local = host in ("localhost", "0.0.0.0") or host.endswith(".local") or re.fullmatch(r"[\d.]+", host)
+        u = ("http://" if local else "https://") + u
+    if re.search(r"\s", u) or len(u) > 2000:
+        raise Fail(f"not an address: {raw}")
+    return u
+
+
+def _same_address(shown, url):
+    """Does the address bar text correspond to `url`? Browsers drop the scheme and a trailing slash."""
+    def strip(u):
+        return re.sub(r"^[a-z]+://", "", u.strip().lower()).rstrip("/")
+    return bool(shown) and (strip(shown) == strip(url) or strip(shown).startswith(strip(url)))
+
+
+def plan_goto(c, args):
+    url = normalize_url(args.url)
+    tgt = core.resolve_target(c)
+
+    def run():
+        t = st.front(c, args)
+        before = current_url(st.read_elements(c, t, ocr="never", args=args)[0])
+        core.failsafe(c)
+        core.ensure_focus(c)
+        for attempt in (1, 2):
+            c.be.press_combo(["Control_L", "l"])
+            time.sleep(0.12)
+            core.ensure_focus(c)
+            c.be.press_combo(["Control_L", "a"])  # replace whatever is in the address bar, all of it
+            c.be.type_text(url, 0.004 / c.cfg.get("typing_speed", 1.0), check=core.make_check(c, focus_every=16))
+            time.sleep(0.1)
+            bar = address_bar(st.read_elements(c, core.resolve_target(c), ocr="never", args=args)[0])
+            typed = ((bar or {}).get("value") or "").strip()
+            # the bar may hide "https://" or show a suggestion; it must at least hold what we typed
+            if not bar or _same_address(typed, url):
+                break
+            if attempt == 2:
+                c.be.press_combo(["Escape"])
+                raise Fail(f"the address bar holds «{typed[:120]}» instead of {url}; not opening it")
+        c.be.press_combo(["Delete"])  # drop the browser's inline autocompletion, so Enter opens our address
+        c.be.press_combo(["Return"])
+        core.log(f"goto {url}")
+        t0, now_url = time.time(), before
+        while time.time() - t0 < args.timeout:
+            core.check_paused()
+            time.sleep(0.25)
+            now_url = current_url(st.read_elements(c, core.resolve_target(c), ocr="never", args=args)[0])
+            if now_url and now_url != before:
+                break
+        import sc_images
+        ms, settled = sc_images.wait_stable(c, core.resolve_target(c), 4000)
+        t2 = core.resolve_target(c)
+        print(f"opened: {now_url or url}" + (" (page still changing)" if not settled else ""))
+        if t2["kind"] == "window":
+            print(f"title: {t2.get('title', '')}")
+    return Plan(T(f"Open the address {url} (Ctrl+L, type the address, Enter): {core.target_name(tgt)}.",
+                  f"Открыть адрес {url} (Ctrl+L, ввод адреса, Enter): {core.target_name(tgt)}."), run,
+                label=f"goto {url[:60]}")
+
+
+# ---------------------------------------------------------------- bringing an element into view
+
+def reveal_to(c, t, query, role=None, nth=None, args=None):
+    """Scroll the page with the wheel until `query` is in its middle part (or as close as the page
+    allows: at the very top/bottom it stops moving). Returns the element."""
+    prev_cy = None
+    for _ in range(REVEAL_STEPS):
+        core.check_paused()
+        els, _ = st.read_elements(c, t, ocr="never", offscreen=True, args=args)
+        view = _page_rect(t, [e for e in els if sp.visible_in(e, t)] or els)
+        ms = sp.match(els, query, role, nth)
+        if not ms:
+            raise st.NotMet(f"«{query}» is not on this page (also not below/above); `page --grep` to look")
+        el = ms[0]
+        cy = el["y"] + el["h"] / 2
+        aim = view["y"] + view["h"] * 0.4
+        if sp.visible_in(el, view) and abs(cy - aim) < view["h"] * 0.35:
+            return el
+        if prev_cy is not None and abs(cy - prev_cy) < 2:  # the wheel no longer moves it: page edge
+            on_screen = sp.match(st.read_elements(c, t, ocr="never", args=args)[0], query, role, nth)
+            if on_screen:  # the accessibility tree itself says it is on screen now
+                return on_screen[0]
+            raise st.NotMet(f"«{query}» does not come into view by scrolling the page (an inner scroll area?); "
+                            "try `scroll … --at X Y` over that area")
+        prev_cy = cy
+        dy = cy - aim
+        ticks = max(1, min(MAX_TICKS, round(abs(dy) / WHEEL_PX)))
+        px, py = view["x"] + view["w"] // 2, view["y"] + int(view["h"] * 0.5)
+        core.check_point_owner(c, px, py)
+        if (px, py) != tuple(c.be.pointer()):
+            core.glide(c, px, py)
+        c.be.wheel("down" if dy > 0 else "up", ticks, delay=0.05 / c.cfg.get("scroll_speed", 1.0),
+                   check=core.make_check(c))
+        t = core.resolve_target(c)
+        _settle(c, t, query, role, nth, cy, args)
+    raise st.NotMet(f"could not scroll «{query}» into view (a fixed panel or an inner scroll area?); "
+                    "try `scroll … --at X Y` over that area")
+
+
+def _settle(c, t, query, role, nth, before, args):
+    """Browsers scroll smoothly: wait until the element stops moving (or SETTLE_S passes)."""
+    deadline, last = time.time() + SETTLE_S, before
+    while time.time() < deadline:
+        time.sleep(SETTLE_POLL_S)
+        core.check_paused()
+        ms = sp.match(st.read_elements(c, t, ocr="never", offscreen=True, args=args)[0], query, role, nth)
+        if not ms:
+            return
+        cy = ms[0]["y"] + ms[0]["h"] / 2
+        if abs(cy - last) < 2 and abs(cy - before) >= 2:  # moved, and has come to rest
+            return
+        last = cy
+
+
+def plan_reveal(c, args):
+    if not args.text_q:
+        raise Fail("reveal needs --text 'label'")
+    tgt = core.resolve_target(c)
+
+    def run():
+        t = st.front(c, args)
+        el = reveal_to(c, t, args.text_q, args.role, args.nth, args)
+        to_shot = st.ensure_coords(c, core.resolve_target(c))
+        c.save()
+        print("in view: " + sp.format_line(1, el, to_shot))
+    return Plan(T(f"Scroll the page to \"{args.text_q}\": {core.target_name(tgt)}.",
+                  f"Прокрутить страницу до «{args.text_q}»: {core.target_name(tgt)}."), run,
+                label=f"reveal «{args.text_q}»")

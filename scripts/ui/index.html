@@ -1,0 +1,767 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ai-screen · panel</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='7' fill='%237dd3fc'/%3E%3Cellipse cx='16' cy='16' rx='14' ry='5' fill='none' stroke='%23a78bfa' stroke-width='2' transform='rotate(-20 16 16)'/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#04050d; --panel:rgba(18,22,48,.55); --panel-2:rgba(28,34,72,.55);
+  --line:rgba(148,163,255,.14); --line-2:rgba(148,163,255,.28);
+  --text:#e6e9ff; --muted:#8d94c4; --faint:#5c628e;
+  --cyan:#7dd3fc; --violet:#a78bfa; --green:#6ee7b7; --rose:#fb7185; --amber:#fbbf24;
+  --glow:0 0 0 1px rgba(125,211,252,.75), 0 0 28px rgba(125,211,252,.28), 0 0 60px rgba(167,139,250,.18);
+  --r:16px; --mono:ui-monospace,"JetBrains Mono","Cascadia Mono","DejaVu Sans Mono",Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{
+  background:
+    radial-gradient(1200px 700px at 85% -10%, rgba(124,58,237,.22), transparent 60%),
+    radial-gradient(900px 600px at -10% 110%, rgba(8,145,178,.20), transparent 60%),
+    radial-gradient(600px 400px at 50% 50%, rgba(30,27,75,.35), transparent 70%),
+    var(--bg);
+  color:var(--text); font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+#stars{position:fixed;inset:0;z-index:0;pointer-events:none}
+.wrap{position:relative;z-index:1;max-width:1480px;margin:0 auto;padding:22px 26px 40px}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+
+/* header */
+header{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-bottom:18px}
+.brand{display:flex;align-items:center;gap:12px;margin-right:auto}
+.brand svg{width:44px;height:44px;filter:drop-shadow(0 0 12px rgba(125,211,252,.45))}
+.brand h1{margin:0;font-size:22px;letter-spacing:.06em;font-weight:650}
+.brand h1 span{background:linear-gradient(90deg,var(--cyan),var(--violet));-webkit-background-clip:text;background-clip:text;color:transparent}
+.brand p{margin:0;color:var(--muted);font-size:12.5px}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:7px;padding:6px 11px;border-radius:999px;background:var(--panel);
+  border:1px solid var(--line);color:var(--muted);font-size:12.5px;backdrop-filter:blur(10px)}
+.chip b{color:var(--text);font-weight:560}
+kbd{font-family:var(--mono);font-size:11.5px;padding:1px 6px;border-radius:6px;border:1px solid var(--line-2);border-bottom-width:2px;background:rgba(0,0,0,.3);color:var(--text)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 10px var(--green)}
+.dot.off{background:var(--amber);box-shadow:0 0 10px var(--amber)}
+.stop{padding:10px 18px;border-radius:12px;border:1px solid rgba(251,113,133,.55);font-weight:650;letter-spacing:.02em;
+  background:linear-gradient(180deg,rgba(244,63,94,.32),rgba(190,18,60,.28));box-shadow:0 0 24px rgba(244,63,94,.25)}
+.stop:hover{background:linear-gradient(180deg,rgba(244,63,94,.48),rgba(190,18,60,.42))}
+.stop.resume{border-color:rgba(110,231,183,.55);background:linear-gradient(180deg,rgba(16,185,129,.28),rgba(4,120,87,.25));box-shadow:0 0 24px rgba(16,185,129,.22)}
+
+.banner{display:none;margin:0 0 16px;padding:12px 16px;border-radius:12px;border:1px solid rgba(251,191,36,.45);
+  background:rgba(251,191,36,.10);color:#fde68a}
+.banner.show{display:block}
+
+/* layout */
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:20px;align-items:start}
+@media (max-width:1120px){.grid{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);backdrop-filter:blur(14px);
+  box-shadow:0 20px 60px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.04)}
+.card > .hd{display:flex;align-items:center;gap:12px;padding:14px 16px 0}
+.card > .hd h2{margin:0;font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.card > .bd{padding:14px 16px 16px}
+
+/* tabs + toolbar */
+.tabs{display:flex;gap:4px;padding:4px;background:rgba(0,0,0,.25);border:1px solid var(--line);border-radius:12px}
+.tab{padding:7px 14px;border-radius:9px;border:0;background:transparent;color:var(--muted);font-weight:560}
+.tab[aria-selected=true]{background:linear-gradient(180deg,rgba(125,211,252,.18),rgba(167,139,250,.14));color:var(--text);
+  box-shadow:inset 0 0 0 1px var(--line-2)}
+.tab .n{margin-left:6px;color:var(--faint);font-family:var(--mono);font-size:12px}
+.toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-left:auto}
+.search{position:relative}
+.search input{width:240px;padding:8px 12px 8px 32px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.28);color:var(--text)}
+.search svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);width:15px;height:15px;opacity:.6}
+.btn{display:inline-flex;align-items:center;gap:7px;padding:8px 13px;border-radius:10px;border:1px solid var(--line-2);
+  background:var(--panel-2);font-weight:560;font-size:13px;white-space:nowrap}
+.btn:hover{border-color:rgba(125,211,252,.6);background:rgba(56,66,130,.55)}
+.btn.primary{border-color:rgba(125,211,252,.55);background:linear-gradient(180deg,rgba(125,211,252,.22),rgba(167,139,250,.18))}
+.btn.ghost{background:transparent}
+.btn.sm{padding:5px 10px;font-size:12px;border-radius:8px}
+.btn svg{width:15px;height:15px}
+
+/* window cards */
+.wins{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.win{position:relative;display:flex;flex-direction:column;border-radius:14px;border:1px solid var(--line);
+  background:rgba(8,10,26,.55);overflow:hidden;transition:transform .15s, border-color .15s, box-shadow .2s}
+.win:hover{transform:translateY(-2px);border-color:var(--line-2)}
+.win.sel{box-shadow:var(--glow);border-color:transparent}
+.thumb{position:relative;aspect-ratio:16/10;background:
+  repeating-linear-gradient(45deg,rgba(148,163,255,.05) 0 8px,transparent 8px 16px), #070917;
+  display:grid;place-items:center;overflow:hidden;cursor:pointer;border:0;padding:0;width:100%}
+.thumb img{width:100%;height:100%;object-fit:contain;display:block}
+.thumb .ph{color:var(--faint);font-size:12px;display:flex;flex-direction:column;align-items:center;gap:6px}
+.badges{position:absolute;top:8px;left:8px;display:flex;gap:6px}
+.badge{padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:rgba(4,5,13,.78);border:1px solid var(--line-2);color:var(--muted)}
+.badge.act{color:var(--green);border-color:rgba(110,231,183,.45)}
+.badge.tgt{color:var(--cyan);border-color:rgba(125,211,252,.6)}
+.meta{padding:10px 12px 12px;display:flex;flex-direction:column;gap:4px;flex:1}
+.title{font-weight:600;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.6em}
+.sub{display:flex;gap:8px;color:var(--muted);font-size:12px;align-items:center}
+.sub .mono{font-family:var(--mono);color:var(--faint);font-size:11.5px}
+.acts{display:flex;gap:8px;margin-top:8px}
+.acts .btn{flex:1;justify-content:center}
+
+/* monitors map */
+.map{position:relative;width:100%;border-radius:14px;border:1px dashed var(--line-2);background:rgba(0,0,0,.25);overflow:hidden}
+.mon{position:absolute;border-radius:10px;border:1px solid var(--line-2);overflow:hidden;cursor:pointer;background:#070917;
+  transition:box-shadow .2s,border-color .2s;padding:0}
+.mon img{width:100%;height:100%;object-fit:cover;opacity:.88;display:block}
+.mon:hover{border-color:rgba(125,211,252,.7)}
+.mon.sel{box-shadow:var(--glow);border-color:transparent}
+.mon .lbl{position:absolute;left:10px;bottom:10px;display:flex;gap:8px;align-items:center;padding:6px 10px;border-radius:10px;
+  background:rgba(4,5,13,.78);border:1px solid var(--line-2);font-size:12.5px}
+.mon .lbl b{font-weight:650}
+.mon .lbl .mono{font-family:var(--mono);color:var(--muted);font-size:11.5px}
+.mon .fl{position:absolute;right:10px;top:10px}
+.screens-foot{display:flex;gap:14px;align-items:center;margin-top:14px;flex-wrap:wrap}
+.whole{display:flex;align-items:center;gap:14px;padding:12px;border-radius:14px;border:1px solid var(--line);background:rgba(8,10,26,.55);flex:1;min-width:280px}
+.whole.sel{box-shadow:var(--glow);border-color:transparent}
+.whole .thumb{width:180px;flex:none;border-radius:10px}
+.hint{color:var(--muted);font-size:12.5px}
+
+/* side */
+.side{display:flex;flex-direction:column;gap:20px}
+.preview{border-radius:12px;overflow:hidden;border:1px solid var(--line);background:#070917;aspect-ratio:16/10;display:grid;place-items:center}
+.preview img{width:100%;height:100%;object-fit:contain}
+.tname{margin:12px 0 4px;font-weight:650;font-size:15px;line-height:1.35}
+.tinfo{color:var(--muted);font-size:12.5px;font-family:var(--mono)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.switch{display:inline-flex;align-items:center;gap:8px;color:var(--muted);font-size:12.5px;cursor:pointer;margin-left:auto}
+.switch input{appearance:none;width:34px;height:20px;border-radius:999px;background:rgba(148,163,255,.18);position:relative;cursor:pointer;margin:0;border:1px solid var(--line-2)}
+.switch input::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--muted);transition:.15s}
+.switch input:checked{background:rgba(125,211,252,.35)}
+.switch input:checked::after{left:16px;background:var(--cyan)}
+.grant{margin-top:12px;padding:10px 12px;border-radius:10px;border:1px solid rgba(167,139,250,.35);background:rgba(167,139,250,.08);
+  display:flex;align-items:center;gap:10px;font-size:12.5px}
+.grant b{font-family:var(--mono)}
+.log{list-style:none;margin:0;padding:0;max-height:330px;overflow:auto;display:flex;flex-direction:column;gap:2px}
+.log li{display:grid;grid-template-columns:62px 86px 1fr;gap:8px;padding:6px 6px;border-radius:8px;font-size:12.5px;align-items:baseline}
+.log li:hover{background:rgba(148,163,255,.06)}
+.log .t{font-family:var(--mono);color:var(--faint);font-size:11.5px}
+.tag{justify-self:start;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:650;border:1px solid}
+.tag.approved{color:var(--green);border-color:rgba(110,231,183,.4)}
+.tag.denied{color:var(--rose);border-color:rgba(251,113,133,.45)}
+.tag.auto{color:var(--violet);border-color:rgba(167,139,250,.45)}
+.tag.select{color:var(--cyan);border-color:rgba(125,211,252,.45)}
+.tag.panel{color:#cbd5e1;border-color:rgba(203,213,225,.3)}
+.tag.action{color:#93a4ff;border-color:rgba(147,164,255,.35)}
+.log .x{color:#c9cdf0;word-break:break-word}
+.shots{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.shots a{display:block;aspect-ratio:16/10;border-radius:8px;overflow:hidden;border:1px solid var(--line);background:#070917}
+.shots a:hover{border-color:rgba(125,211,252,.6)}
+.shots img{width:100%;height:100%;object-fit:cover;display:block}
+.empty{color:var(--faint);font-size:12.5px;padding:14px 4px;text-align:center}
+footer{margin-top:22px;color:var(--faint);font-size:12px;display:flex;gap:14px;flex-wrap:wrap}
+footer code{font-family:var(--mono);color:var(--muted)}
+.toast{position:fixed;right:22px;bottom:22px;z-index:5;padding:11px 16px;border-radius:12px;background:rgba(14,18,42,.92);
+  border:1px solid var(--line-2);box-shadow:0 18px 50px rgba(0,0,0,.5);transform:translateY(20px);opacity:0;transition:.25s;max-width:420px}
+.toast.show{transform:none;opacity:1}
+.toast.err{border-color:rgba(251,113,133,.6)}
+.picking{position:fixed;inset:0;z-index:4;display:none;place-items:center;background:rgba(4,5,13,.72);backdrop-filter:blur(6px)}
+.picking.show{display:grid}
+.picking .box{padding:26px 30px;border-radius:18px;text-align:center;max-width:460px}
+.picking h3{margin:0 0 6px;font-size:18px}
+.orbit{width:70px;height:70px;margin:0 auto 14px;border-radius:50%;border:2px solid rgba(125,211,252,.25);border-top-color:var(--cyan);animation:spin 1.1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.lightbox{position:fixed;inset:0;z-index:6;display:none;place-items:center;background:rgba(4,5,13,.86);backdrop-filter:blur(6px);cursor:zoom-out;padding:30px}
+.lightbox.show{display:grid}
+.lightbox figure{margin:0;max-width:100%;max-height:100%;display:flex;flex-direction:column;gap:10px;align-items:center}
+.lightbox img{max-width:min(1400px,100%);max-height:calc(100vh - 110px);border-radius:12px;border:1px solid var(--line-2);box-shadow:var(--glow)}
+.lightbox figcaption{color:var(--muted);font-family:var(--mono);font-size:12px}
+@media (prefers-reduced-motion:reduce){.orbit{animation:none}.win{transition:none}}
+
+/* settings */
+.sheet{position:fixed;inset:0;z-index:7;display:none;justify-content:flex-end;background:rgba(4,5,13,.55);backdrop-filter:blur(4px)}
+.sheet.show{display:flex}
+.sheet-card{width:min(520px,100%);height:100%;overflow:auto;padding:24px 26px;background:linear-gradient(180deg,rgba(20,24,56,.97),rgba(10,12,32,.98));
+  border-left:1px solid var(--line-2);box-shadow:-30px 0 80px rgba(0,0,0,.5);animation:slide .25s cubic-bezier(.2,.8,.2,1)}
+@keyframes slide{from{transform:translateX(30px);opacity:.4}to{transform:none;opacity:1}}
+.sheet-card h2{margin:0 0 4px;font-size:20px}
+.sheet-card h3{margin:26px 0 12px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:650}
+.sheet-head{display:flex;align-items:center;gap:12px}
+.sheet-head .btn{margin-left:auto}
+.slider{padding:14px 14px 12px;border-radius:14px;background:rgba(148,163,255,.05);border:1px solid var(--line);margin-bottom:12px}
+.slider .top{display:flex;align-items:baseline;gap:10px}
+.slider .top b{font-weight:650}
+.slider .top .val{margin-left:auto;font-family:var(--mono);color:var(--cyan);font-size:14px}
+.slider .hint{color:var(--muted);font-size:12.5px;margin:3px 0 10px}
+.slider .ends{display:flex;justify-content:space-between;color:var(--faint);font-size:11.5px;margin-top:4px}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:6px;border-radius:999px;cursor:pointer;
+  background:linear-gradient(90deg,var(--violet),var(--cyan)) 0/var(--p,50%) 100% no-repeat,rgba(148,163,255,.18)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;border-radius:50%;background:#e0f2fe;
+  border:3px solid var(--cyan);box-shadow:0 0 14px rgba(125,211,252,.6)}
+input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:#e0f2fe;border:3px solid var(--cyan)}
+.styles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.style{padding:10px;border-radius:14px;border:1px solid var(--line);background:rgba(8,10,26,.6);text-align:left}
+.style:hover{border-color:var(--line-2)}
+.style.sel{box-shadow:var(--glow);border-color:transparent}
+.style .demo{position:relative;height:74px;border-radius:9px;background:#0b0f24;margin-bottom:8px;overflow:hidden}
+.style .demo .w{position:absolute;inset:10px 12px;border-radius:3px}
+.style .demo .t{position:absolute;left:24px;right:30px;top:38px;height:9px;border-radius:2px;background:rgba(203,213,225,.25)}
+.style .demo .h{position:absolute;left:20px;width:54px;top:34px;height:17px;border-radius:3px}
+.style .demo .c{position:absolute;height:3px;width:22px;top:9px;left:40px;border-radius:2px}
+.style b{display:block;font-size:13px}
+.style span{color:var(--muted);font-size:11.5px}
+.saved{color:var(--green);font-size:12.5px;opacity:0;transition:opacity .3s}
+.saved.show{opacity:1}
+
+/* permission request */
+.ask{position:fixed;inset:0;z-index:8;display:none;place-items:center;padding:28px;
+  background:radial-gradient(900px 600px at 50% 40%,rgba(76,29,149,.35),rgba(4,5,13,.88));backdrop-filter:blur(8px)}
+.ask.show{display:grid;animation:fade .25s ease-out}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.ask-card{width:min(1180px,100%);max-height:100%;overflow:auto;border-radius:22px;padding:26px 28px 24px;
+  background:linear-gradient(180deg,rgba(24,28,64,.92),rgba(12,14,36,.95));border:1px solid rgba(148,163,255,.3);
+  box-shadow:0 0 0 1px rgba(125,211,252,.25),0 30px 120px rgba(0,0,0,.6),0 0 90px rgba(124,58,237,.25);
+  animation:rise .3s cubic-bezier(.2,.8,.2,1)}
+@keyframes rise{from{transform:translateY(14px) scale(.985)}to{transform:none}}
+.ask-head{display:flex;align-items:center;gap:16px;margin-bottom:18px}
+.beacon{position:relative;width:46px;height:46px;flex:none}
+.beacon::before,.beacon::after{content:"";position:absolute;inset:0;border-radius:50%;border:2px solid var(--cyan)}
+.beacon::after{animation:ping 1.6s ease-out infinite}
+.beacon i{position:absolute;inset:13px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#e0f2fe,#7dd3fc 45%,#4338ca);
+  box-shadow:0 0 18px rgba(125,211,252,.8)}
+@keyframes ping{from{transform:scale(1);opacity:.9}to{transform:scale(1.9);opacity:0}}
+.ask-eyebrow{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--cyan);font-weight:650}
+.ask-head h2{margin:2px 0 0;font-size:24px;font-weight:700;letter-spacing:.01em}
+.ask-timer{margin-left:auto;display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px}
+.ask-timer svg{width:42px;height:42px;transform:rotate(-90deg)}
+.ask-timer circle{fill:none;stroke-width:4}
+.ask-timer .bg{stroke:rgba(148,163,255,.18)}
+.ask-timer .fg{stroke:var(--cyan);stroke-linecap:round;transition:stroke-dashoffset 1s linear}
+.ask-timer b{font-family:var(--mono);color:var(--text);font-size:15px;min-width:2.2em;text-align:right}
+.ask-body{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(280px,1fr);gap:24px;align-items:start}
+@media (max-width:900px){.ask-body{grid-template-columns:1fr}}
+.ask-preview{position:relative;border-radius:16px;overflow:hidden;background:#05060f;aspect-ratio:16/10;display:grid;place-items:center;
+  border:1px solid rgba(125,211,252,.45);box-shadow:0 0 0 4px rgba(125,211,252,.08),0 0 50px rgba(125,211,252,.18)}
+.ask-preview img{width:100%;height:100%;object-fit:contain;display:block}
+.ask-preview .live{position:absolute;left:12px;top:12px;display:flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;
+  background:rgba(4,5,13,.8);border:1px solid var(--line-2);font-size:11.5px;color:var(--muted)}
+.ask-preview .live i{width:7px;height:7px;border-radius:50%;background:var(--rose);box-shadow:0 0 8px var(--rose);animation:blink 1.4s infinite}
+@keyframes blink{50%{opacity:.25}}
+.ask-noprev{color:var(--muted);text-align:center;padding:30px;font-size:14px;line-height:1.6}
+.ask-target{font-size:19px;font-weight:700;line-height:1.3;word-break:break-word}
+.ask-sub{margin-top:4px;color:var(--muted);font-family:var(--mono);font-size:12.5px}
+.ask-caps{list-style:none;margin:18px 0 0;padding:0;display:grid;gap:9px}
+.ask-caps li{display:flex;gap:11px;align-items:center;padding:9px 12px;border-radius:12px;background:rgba(148,163,255,.06);border:1px solid var(--line)}
+.ask-caps svg{width:18px;height:18px;flex:none;color:var(--cyan)}
+.ask-text{margin-top:16px;color:#c9cdf0;font-size:13.5px;line-height:1.5;white-space:pre-wrap}
+.ask-stop{margin-top:16px;padding:10px 12px;border-radius:12px;border:1px solid rgba(251,191,36,.35);background:rgba(251,191,36,.07);
+  color:#fde68a;font-size:13px}
+.ask-actions{display:flex;gap:12px;justify-content:flex-end;margin-top:22px;flex-wrap:wrap}
+.btn.big{padding:12px 22px;font-size:15px;border-radius:12px}
+.btn.allow{border-color:rgba(110,231,183,.6);background:linear-gradient(180deg,rgba(16,185,129,.38),rgba(4,120,87,.34));
+  box-shadow:0 0 30px rgba(16,185,129,.25)}
+.btn.allow:hover{background:linear-gradient(180deg,rgba(16,185,129,.55),rgba(4,120,87,.5))}
+</style>
+<script src="/i18n.js"></script>
+</head>
+<body>
+<canvas id="stars" aria-hidden="true"></canvas>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 64 64" aria-hidden="true">
+        <defs><radialGradient id="pl" cx="35%" cy="30%"><stop offset="0" stop-color="#e0f2fe"/><stop offset=".45" stop-color="#7dd3fc"/><stop offset="1" stop-color="#4338ca"/></radialGradient></defs>
+        <ellipse cx="32" cy="32" rx="29" ry="10" fill="none" stroke="#a78bfa" stroke-opacity=".45" stroke-width="2" transform="rotate(-22 32 32)"/>
+        <circle cx="32" cy="32" r="14" fill="url(#pl)"/>
+        <path d="M5.5 38.5A29 10 -22 0 0 58.5 25.5" fill="none" stroke="#a78bfa" stroke-width="2.4"/>
+        <circle cx="56" cy="23" r="3" fill="#f0abfc"/>
+      </svg>
+      <div><h1><span>ai-screen</span></h1><p>control center: where the AI agent works on your screen</p></div>
+    </div>
+    <div class="chips">
+      <span class="chip"><span class="dot" id="agentDot"></span><span id="agentTxt">agent active</span></span>
+      <span class="chip">confirmation: <b id="modeTxt">—</b></span>
+      <span class="chip">system: <b id="beTxt">—</b></span>
+      <span class="chip" title="Global shortcut: pauses the agent at once">stop: <kbd id="hotTxt">Ctrl+Alt+Q</kbd></span>
+    </div>
+    <button class="btn ghost" id="setBtn" title="Mouse, scroll and typing speed; frame style; language">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Settings</button>
+    <button class="stop" id="stopBtn" title="Every next action of the agent is refused until you resume">Emergency stop</button>
+  </header>
+
+  <div class="banner" id="pausedBanner">The agent is paused: all its screenshots and actions are refused now. Press "Resume" to let it ask again.</div>
+
+  <div class="grid">
+    <section class="card" aria-label="Choose the target">
+      <div class="hd">
+        <div class="tabs" role="tablist">
+          <button class="tab" role="tab" id="tabWin" aria-selected="true">Windows<span class="n" id="nWin">0</span></button>
+          <button class="tab" role="tab" id="tabScr" aria-selected="false">Screens<span class="n" id="nMon">0</span></button>
+        </div>
+        <div class="toolbar">
+          <div class="search" id="searchBox">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="q" placeholder="Search by title or program" autocomplete="off">
+          </div>
+          <button class="btn" id="pickBtn" title="Click the window you want on the screen">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>Pick by click</button>
+          <button class="btn ghost" id="refreshBtn" title="Refresh the list and previews">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>Refresh</button>
+        </div>
+      </div>
+      <div class="bd">
+        <div id="paneWin"><div class="wins" id="wins"></div></div>
+        <div id="paneScr" hidden>
+          <div class="map" id="map"></div>
+          <div class="screens-foot">
+            <div class="whole" id="whole">
+              <button class="thumb" id="wholeThumb" title="Make the whole screen the target"></button>
+              <div style="flex:1">
+                <div style="font-weight:650">Whole screen</div>
+                <div class="hint" id="wholeInfo">—</div>
+                <div class="acts" style="max-width:260px"><button class="btn sm primary" id="wholeSel">Make target</button></div>
+              </div>
+            </div>
+            <div class="hint" style="max-width:340px">Tip: for precise clicks pick one window or one monitor — on a large combined screen the agent sees small text worse.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <aside class="side">
+      <section class="card" aria-label="Current target">
+        <div class="hd"><h2>Current target</h2>
+          <label class="switch"><input type="checkbox" id="live" checked> live view</label></div>
+        <div class="bd">
+          <div class="preview" id="preview"><span class="empty">no target</span></div>
+          <div class="tname" id="tname">—</div>
+          <div class="tinfo" id="tinfo"></div>
+          <div class="row">
+            <button class="btn sm" id="flashTgt">Highlight on screen</button>
+            <button class="btn sm ghost" id="toScreen">Reset to the whole screen</button>
+          </div>
+          <div class="grant" id="grant" hidden>Access is open: closes in <b id="grantLeft">0:00</b>
+            <button class="btn sm ghost" id="revokeBtn" style="margin-left:auto">Revoke</button></div>
+        </div>
+      </section>
+
+      <section class="card" aria-label="Log">
+        <div class="hd"><h2>Log</h2><span class="hint" style="margin-left:auto">the agent's requests and your answers</span></div>
+        <div class="bd"><ul class="log" id="log"></ul></div>
+      </section>
+
+      <section class="card" aria-label="Agent screenshots">
+        <div class="hd"><h2>What the agent saw</h2></div>
+        <div class="bd"><div class="shots" id="shots"></div></div>
+      </section>
+    </aside>
+  </div>
+
+  <footer>
+    <span id="ver">ai-screen</span>
+    <span>Works only on this computer. To quit, close the window.</span>
+    <span>Emergency: <kbd>Ctrl+Alt+Q</kbd> in any window, or the pointer to the top-left corner of any monitor.</span>
+  </footer>
+</div>
+
+<div class="picking" id="picking"><div class="card box">
+  <div class="orbit"></div><h3>Click the window you want</h3>
+  <div class="hint">The pointer is now a crosshair. A left click picks the window (the click itself does not reach it). Right click or Esc cancels.</div>
+</div></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+  <div class="sheet-card">
+    <div class="sheet-head"><div><h2 id="setTitle">Settings</h2><div class="hint">Applied at once, even while the agent works.</div></div>
+      <button class="btn ghost" id="setClose">Done</button></div>
+    <h3>Speed</h3>
+    <div id="sliders"></div>
+    <h3>Language</h3>
+    <div class="styles" id="langs"></div>
+    <h3>Window frame and highlight</h3>
+    <div class="styles" id="styles"></div>
+    <div class="row"><span class="saved" id="saved">Saved</span></div>
+  </div>
+</div>
+<div class="ask" id="ask" role="alertdialog" aria-modal="true" aria-labelledby="askTitle">
+  <div class="ask-card">
+    <div class="ask-head">
+      <div class="beacon"><i></i></div>
+      <div><div class="ask-eyebrow" id="askEyebrow">Access request</div><h2 id="askTitle">The AI agent asks for access to a window</h2></div>
+      <div class="ask-timer" title="Without an answer the request is denied">
+        <svg viewBox="0 0 42 42"><circle class="bg" cx="21" cy="21" r="17"/><circle class="fg" id="askRing" cx="21" cy="21" r="17"/></svg>
+        <b id="askLeft">—</b><span>s</span>
+      </div>
+    </div>
+    <div class="ask-body">
+      <div class="ask-preview" id="askPreview"></div>
+      <div>
+        <div class="ask-target" id="askTarget">—</div>
+        <div class="ask-sub" id="askSub"></div>
+        <ul class="ask-caps" id="askCaps">
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>see what is in this window</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 3l14 8-6 2-2 6z"/></svg>move the mouse and click — you see the pointer</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h10M4 17h13"/></svg>select text and scroll</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>type into fields</li>
+        </ul>
+        <div class="ask-text" id="askText"></div>
+        <div class="ask-stop" id="askStop">Stop at any time: <kbd>Ctrl+Alt+Q</kbd></div>
+      </div>
+    </div>
+    <div class="ask-actions">
+      <button class="btn big" id="askDeny">Deny</button>
+      <button class="btn big allow" id="askAllow">Allow access</button>
+    </div>
+  </div>
+</div>
+<div class="lightbox" id="lightbox" role="dialog" aria-label="Agent screenshot"><figure><img id="lbImg" alt=""><figcaption id="lbCap"></figcaption></figure></div>
+
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const KIND = {approved:"allowed", denied:"denied", auto:"session", select:"target", panel:"panel", action:"action"};
+let LANG = "en";
+function L(en, ...a) { let s = (LANG === "ru" && window.I18N_RU && I18N_RU[en]) || en; a.forEach((v, i) => { s = s.replace("{" + i + "}", v); }); return s; }
+function translatePage() {
+  if (LANG !== "ru") return;
+  document.title = L(document.title);
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    const t = n.nodeValue.trim(); if (t && I18N_RU[t]) n.nodeValue = n.nodeValue.replace(t, I18N_RU[t]);
+  }
+  document.querySelectorAll("[title],[placeholder],[aria-label]").forEach(el => {
+    for (const a of ["title", "placeholder", "aria-label"]) { const v = el.getAttribute(a); if (v && I18N_RU[v]) el.setAttribute(a, I18N_RU[v]); }
+  });
+}
+let S = null, WINS = [], tab = "win", epoch = Date.now(), winSig = "", monSig = "", lastPrevSrc = "";
+
+async function api(path, body) {
+  const opt = body === undefined ? {} : {method:"POST", headers:{"Content-Type":"application/json","X-AI-Screen":"1"}, body:JSON.stringify(body)};
+  const r = await fetch(path, opt);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+function toast(msg, err) {
+  const t = $("#toast"); t.textContent = msg; t.className = "toast show" + (err ? " err" : "");
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.className = "toast" + (err ? " err" : ""), 3200);
+}
+const sameTarget = (k) => S && S.target && JSON.stringify(Object.entries(S.target).filter(([a]) => a !== "title").sort()) ===
+  JSON.stringify(Object.entries(k).sort());
+const thumbUrl = (q, w) => "/thumb?" + new URLSearchParams({...q, w, v: epoch});
+
+/* ---------- state + header ---------- */
+async function loadState() {
+  try { S = await api("/api/state"); } catch (e) { return; }
+  if (S.lang && S.lang !== LANG) { if (LANG !== "en") return location.reload(); LANG = S.lang; translatePage(); }
+  $("#modeTxt").textContent = {session: L("session {0} min", S.config.session_minutes), window: L("once per window"), each: L("every action")}[S.config.confirm] || S.config.confirm;
+  $("#beTxt").textContent = S.backend === "x11" ? "Linux · X11" : "Windows";
+  $("#ver").textContent = "ai-screen " + S.version;
+  $("#hotTxt").textContent = S.hotkey;
+  $("#agentDot").className = "dot" + (S.paused ? " off" : "");
+  $("#agentTxt").textContent = S.paused ? L("agent paused") : L("agent active");
+  const sb = $("#stopBtn");
+  sb.textContent = S.paused ? L("Resume") : L("Emergency stop"); sb.classList.toggle("resume", S.paused);
+  $("#pausedBanner").classList.toggle("show", S.paused);
+  $("#nMon").textContent = S.monitors.length;
+  const r = S.resolved;
+  $("#tname").textContent = S.error ? L("Target not available") : S.name;
+  $("#tinfo").textContent = S.error ? S.error : (r ? `${r.w}×${r.h} px · @${r.x},${r.y}` + (r.kind === "window" ? ` · 0x${Number(r.id).toString(16)}` : "") : "");
+  $("#flashTgt").hidden = !S.can_flash;
+  $("#grant").hidden = !(S.config.confirm !== "each" && S.grant_left > 0);
+  $("#grantLeft").textContent = `${Math.floor(S.grant_left / 60)}:${String(S.grant_left % 60).padStart(2, "0")}`;
+  renderScreens();
+  markSelected();
+}
+function refreshPreview(force) {
+  if (!S || S.error) { $("#preview").innerHTML = `<span class="empty">${L("no target")}</span>`; lastPrevSrc = ""; return; }
+  if (!force && !$("#live").checked && lastPrevSrc) return;
+  const src = "/thumb?" + new URLSearchParams({kind:"target", w:900, v:Date.now()});
+  const img = new Image();
+  img.onload = () => { const p = $("#preview"); p.innerHTML = ""; p.appendChild(img); lastPrevSrc = src; };
+  img.onerror = () => { $("#preview").innerHTML = `<span class="empty">${L("window minimised — no preview")}</span>`; };
+  img.alt = L("Preview of the current target"); img.src = src;
+}
+
+/* ---------- windows ---------- */
+async function loadWindows(force) {
+  try { WINS = await api("/api/windows"); } catch (e) { return; }
+  $("#nWin").textContent = WINS.length;
+  const q = $("#q").value.trim().toLowerCase();
+  const list = WINS.filter(w => !q || (w.title + " " + w["class"]).toLowerCase().includes(q));
+  const sig = epoch + "|" + q + "|" + list.map(w => [w.id, w.title, w.active, w.state.join(), w.w, w.h].join("~")).join("|");
+  if (!force && sig === winSig) return markSelected();
+  winSig = sig;
+  const box = $("#wins");
+  if (!list.length) { box.innerHTML = `<div class="empty">${q ? L("Nothing found") : L("No windows")}</div>`; return; }
+  box.innerHTML = list.map(w => {
+    const hidden = w.state.includes("hidden");
+    return `<article class="win" data-id="${w.id}">
+      <button class="thumb" data-act="sel" title="${L("Make target")}">
+        ${hidden ? '<span class="ph"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 15h8"/></svg>' + L("window minimised") + '</span>'
+                 : `<img loading="lazy" alt="" src="${thumbUrl({kind:"window", id:w.id}, 520)}">`}
+        <span class="badges">${w.active ? `<span class="badge act">${L("active")}</span>` : ""}<span class="badge tgt" hidden>${L("target")}</span></span>
+      </button>
+      <div class="meta">
+        <div class="title" title="${esc(w.title)}">${esc(w.title) || "&lt;" + L("untitled") + "&gt;"}</div>
+        <div class="sub"><span>${esc(w["class"])}</span><span class="mono">${w.w}×${w.h}</span></div>
+        <div class="acts">
+          <button class="btn sm primary" data-act="sel">${L("Make target")}</button>
+          ${S && S.can_flash ? `<button class="btn sm ghost" data-act="flash" title="${L("Outline this window on the screen")}">${L("Highlight")}</button>` : ""}
+        </div>
+      </div></article>`;
+  }).join("");
+  markSelected();
+}
+function markSelected() {
+  document.querySelectorAll(".win").forEach(el => {
+    const on = sameTarget({kind:"window", id:Number(el.dataset.id)});
+    el.classList.toggle("sel", on); el.querySelector(".badge.tgt").hidden = !on;
+  });
+  document.querySelectorAll(".mon").forEach(el => el.classList.toggle("sel", sameTarget({kind:"monitor", name:el.dataset.name})));
+  $("#whole").classList.toggle("sel", sameTarget({kind:"screen"}));
+}
+$("#wins").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-act]"); if (!b) return;
+  const id = Number(b.closest(".win").dataset.id);
+  if (b.dataset.act === "sel") return select({kind:"window", id});
+  if (b.dataset.act === "flash") return flash({kind:"window", id});
+});
+
+/* ---------- screens ---------- */
+function renderScreens() {
+  if (!S) return;
+  $("#wholeInfo").textContent = L("{0}×{1} px, monitors: {2}", S.screen.w, S.screen.h, S.monitors.length);
+  const sig = epoch + JSON.stringify(S.monitors);
+  if (sig === monSig) return; monSig = sig;
+  const map = $("#map"), xs = S.monitors.map(m => [m.x, m.x + m.w]).flat(), ys = S.monitors.map(m => [m.y, m.y + m.h]).flat();
+  const x0 = Math.min(...xs), y0 = Math.min(...ys), W = Math.max(...xs) - x0, H = Math.max(...ys) - y0;
+  map.style.aspectRatio = `${W} / ${H}`;
+  const pad = 1.2; // percent gap so neighbours do not touch
+  map.innerHTML = S.monitors.map(m => `
+    <button class="mon" data-name="${esc(m.name)}" title="${L("Make monitor {0} the target", esc(m.name))}"
+      style="left:${(m.x - x0) / W * 100 + pad / 2}%;top:${(m.y - y0) / H * 100 + pad / 2}%;width:${m.w / W * 100 - pad}%;height:${m.h / H * 100 - pad}%">
+      <img alt="" src="${thumbUrl({kind:"monitor", name:m.name}, 900)}">
+      <span class="lbl"><b>${esc(m.name)}</b><span class="mono">${m.w}×${m.h}</span>${m.primary ? "★ " + L("primary") : ""}</span>
+      ${S.can_flash ? `<span class="fl btn sm" data-flash="1">${L("Highlight")}</span>` : ""}
+    </button>`).join("");
+  $("#wholeThumb").innerHTML = `<img alt="" src="${thumbUrl({kind:"screen"}, 420)}">`;
+  markSelected();
+}
+$("#map").addEventListener("click", (e) => {
+  const m = e.target.closest(".mon"); if (!m) return;
+  if (e.target.closest("[data-flash]")) return flash({kind:"monitor", name:m.dataset.name});
+  select({kind:"monitor", name:m.dataset.name});
+});
+$("#wholeThumb").onclick = $("#wholeSel").onclick = () => select({kind:"screen"});
+
+/* ---------- actions ---------- */
+async function select(t) {
+  try { await api("/api/select", t); toast(L("Target chosen — the agent will work here")); await loadState(); refreshPreview(true); loadLog(); }
+  catch (e) { toast(L("Failed: ") + e.message, true); }
+}
+async function flash(t) {
+  try { const r = await api("/api/flash", t); if (!r.ok) toast(L("Highlighting is not available on this system"), true); }
+  catch (e) { toast(L("Failed: ") + e.message, true); }
+}
+$("#flashTgt").onclick = () => S && flash({kind:"target"});
+$("#toScreen").onclick = () => select({kind:"screen"});
+$("#pickBtn").onclick = async () => {
+  $("#picking").classList.add("show");
+  try { await api("/api/pick", {}); toast(L("Window chosen")); await loadState(); refreshPreview(true); loadLog(); }
+  catch (e) { toast(e.message.includes("cancel") ? L("Choice cancelled") : L("Failed: ") + e.message, true); }
+  finally { $("#picking").classList.remove("show"); }
+};
+$("#stopBtn").onclick = async () => {
+  const p = !(S && S.paused);
+  try { await api("/api/pause", {paused:p}); toast(p ? L("Agent stopped: all its requests will be refused") : L("The agent may ask for permission again")); loadState(); loadLog(); }
+  catch (e) { toast(L("Failed: ") + e.message, true); }
+};
+$("#revokeBtn").onclick = async () => { await api("/api/revoke", {}); toast(L("Session permission revoked")); loadState(); loadLog(); };
+$("#refreshBtn").onclick = () => { epoch = Date.now(); loadWindows(true); monSig = ""; loadState(); refreshPreview(true); };
+$("#q").addEventListener("input", () => loadWindows(true));
+function setTab(t) {
+  tab = t;
+  $("#tabWin").setAttribute("aria-selected", t === "win"); $("#tabScr").setAttribute("aria-selected", t === "scr");
+  $("#paneWin").hidden = t !== "win"; $("#paneScr").hidden = t !== "scr"; $("#searchBox").style.visibility = t === "win" ? "visible" : "hidden";
+}
+$("#tabWin").onclick = () => setTab("win"); $("#tabScr").onclick = () => setTab("scr");
+$("#live").onchange = () => refreshPreview(true);
+
+/* ---------- log + shots ---------- */
+let logSig = "";
+async function loadLog() {
+  let rows; try { rows = await api("/api/log?n=80"); } catch (e) { return; }
+  const sig = rows.length + (rows[0] ? rows[0].time + rows[0].text : "");
+  if (sig === logSig) return; logSig = sig;
+  $("#log").innerHTML = rows.length ? rows.map(r => `<li><span class="t">${esc(r.time)}</span><span class="tag ${r.kind}">${L(KIND[r.kind] || r.kind)}</span><span class="x">${esc(r.text)}</span></li>`).join("")
+    : `<li class="empty">${L("Nothing yet")}</li>`;
+}
+let shotSig = "";
+async function loadShots() {
+  let rows; try { rows = await api("/api/shots"); } catch (e) { return; }
+  const sig = rows.map(r => r.name).join();
+  if (sig === shotSig) return; shotSig = sig;
+  $("#shots").innerHTML = rows.length ? rows.slice(0, 8).map(r => `<a href="/shot/${encodeURIComponent(r.name)}" data-shot="${esc(r.name)}" title="${esc(r.name)}"><img loading="lazy" alt="" src="/shot/${encodeURIComponent(r.name)}?w=240"></a>`).join("")
+    : `<div class="empty" style="grid-column:1/-1">${L("The agent has not taken any screenshots yet")}</div>`;
+}
+
+$("#shots").addEventListener("click", (e) => {
+  const a = e.target.closest("[data-shot]"); if (!a) return;
+  e.preventDefault();
+  $("#lbImg").src = "/shot/" + encodeURIComponent(a.dataset.shot); $("#lbCap").textContent = a.dataset.shot + " · " + L("click to close");
+  $("#lightbox").classList.add("show");
+});
+$("#lightbox").onclick = () => $("#lightbox").classList.remove("show");
+addEventListener("keydown", (e) => { if (e.key === "Escape") $("#lightbox").classList.remove("show"); });
+
+/* ---------- settings ---------- */
+const SLIDERS = [
+  {key: "mouse_speed", name: "Mouse", hint: "how fast the pointer moves to the target and selects text"},
+  {key: "scroll_speed", name: "Scrolling", hint: "pause between wheel clicks"},
+  {key: "typing_speed", name: "Typing", hint: "how fast text is typed into fields", cps: true},
+];
+let SET = null, saveTimer = null;
+const toPos = (v) => (Math.log2(v) + 2) / 4;          // x0.25..x4 on a log scale -> 0..1
+const fromPos = (p) => Math.round(2 ** (p * 4 - 2) * 100) / 100;
+const fmt = (s, v) => "×" + v.toFixed(v < 1 ? 2 : 1) + (s.cps ? " · ~" + Math.round(1000 / (15 / v)) + " " + L("chars/s") : "");
+const rgb = (c) => `rgb(${c.join(",")})`;
+async function openSettings() {
+  try { SET = await api("/api/settings"); } catch (e) { return toast(L("Could not load the settings"), true); }
+  $("#sliders").innerHTML = SLIDERS.map(s => `<div class="slider"><div class="top"><b>${L(s.name)}</b><span class="val" id="v_${s.key}"></span></div>
+      <div class="hint">${L(s.hint)}</div>
+      <input type="range" min="0" max="1" step="0.005" id="r_${s.key}" aria-label="${L(s.name)}" title="${L("Double click — back to ×1")}">
+      <div class="ends"><span>${L("slower")}</span><span>${L("normal")}</span><span>${L("faster")}</span></div></div>`).join("");
+  for (const s of SLIDERS) {
+    const r = $("#r_" + s.key);
+    const sync = () => { const v = fromPos(+r.value); r.style.setProperty("--p", r.value * 100 + "%"); $("#v_" + s.key).textContent = fmt(s, v); return v; };
+    r.value = toPos(SET[s.key]); sync();
+    r.oninput = () => { SET[s.key] = sync(); queueSave(); };
+    r.ondblclick = () => { r.value = 0.5; SET[s.key] = sync(); queueSave(); };
+  }
+  renderStyles(); renderLangs();
+  $("#sheet").classList.add("show");
+}
+function renderLangs() {
+  const opts = [["auto", L("As in the system")], ["en", "English"], ["ru", "Русский"]];
+  $("#langs").innerHTML = opts.map(([k, name]) => `<button class="style ${k === SET.language ? "sel" : ""}" data-lang="${k}"><b>${esc(name)}</b></button>`).join("");
+}
+$("#langs").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-lang]"); if (!b) return;
+  SET.language = b.dataset.lang; renderLangs(); queueSave(true);
+});
+function renderStyles() {
+  $("#styles").innerHTML = SET.styles.map(st => `<button class="style ${st.key === SET.overlay_style ? "sel" : ""}" data-style="${st.key}">
+      <div class="demo"><div class="w" style="border:2px solid ${rgb(st.outer)};box-shadow:inset 0 0 0 1px ${rgb(st.inner)}"></div>
+        <div class="t"></div><div class="h" style="border:2px solid ${rgb(st.hl)};box-shadow:0 0 10px ${rgb(st.hl)}"></div>
+        ${st.comets ? `<div class="c" style="background:${rgb(st.inner)};box-shadow:0 0 8px ${rgb(st.inner)}"></div>` : ""}</div>
+      <b>${esc(st.name)}</b><span>${st.comets ? L("with running lights") : L("no animation")}</span></button>`).join("");
+}
+$("#styles").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-style]"); if (!b) return;
+  SET.overlay_style = b.dataset.style; renderStyles(); queueSave();
+});
+function queueSave(reload) {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    const body = {overlay_style: SET.overlay_style, language: SET.language}; for (const s of SLIDERS) body[s.key] = SET[s.key];
+    try { await api("/api/settings", body); $("#saved").classList.add("show"); setTimeout(() => $("#saved").classList.remove("show"), 1200); loadLog();
+      if (reload) setTimeout(() => location.reload(), 300); }
+    catch (e) { toast(L("Could not save: ") + e.message, true); }
+  }, 250);
+}
+$("#setBtn").onclick = openSettings;
+$("#setClose").onclick = () => $("#sheet").classList.remove("show");
+$("#sheet").addEventListener("click", (e) => { if (e.target.id === "sheet") $("#sheet").classList.remove("show"); });
+addEventListener("keydown", (e) => { if (e.key === "Escape" && !REQ) $("#sheet").classList.remove("show"); });
+
+/* ---------- permission request ---------- */
+let REQ = null, reqPrevTimer = null;
+const RING = 2 * Math.PI * 17;
+function reqThumb(t) {
+  const q = {kind: t.kind};
+  if (t.kind === "window") q.id = t.id;
+  if (t.kind === "monitor") q.name = t.name;
+  return "/thumb?" + new URLSearchParams({...q, w: 1200, v: Date.now()});
+}
+function showRequest(r) {
+  REQ = r;
+  const access = r.kind === "access";
+  $("#askEyebrow").textContent = access ? L("Access request") : L("Action request");
+  $("#askTitle").textContent = r.pick ? L("The AI agent asks you to pick a window for it")
+    : access ? L("The AI agent asks for access to a window") : L("The AI agent asks to perform an action");
+  $("#askTarget").textContent = r.pick ? L("You will pick the window") : (r.target_name || "—");
+  $("#askSub").textContent = r.rect ? L("{0}×{1} px · outlined on the screen", r.rect.w, r.rect.h) : "";
+  $("#askCaps").hidden = !access;
+  $("#askText").textContent = access && !r.pick ? "" : r.body;
+  $("#askStop").innerHTML = L("Stop at any time:") + ` <kbd>${esc(r.hotkey || "Ctrl+Alt+Q")}</kbd>` +
+    (access && r.mode === "window" ? " · " + L("access closes by itself when the agent finishes") : "");
+  const pv = $("#askPreview");
+  clearInterval(reqPrevTimer);
+  if (r.target && !r.pick) {
+    pv.innerHTML = `<span class="live"><i></i>${L("in the window now")}</span>`;
+    const load = () => { const img = new Image(); img.alt = L("The window the agent asks to access");
+      img.onload = () => { const old = pv.querySelector("img"); if (old) old.replaceWith(img); else pv.prepend(img); };
+      img.onerror = () => { if (!pv.querySelector("img")) pv.insertAdjacentHTML("beforeend", `<div class="ask-noprev">${L("window minimised — no preview")}</div>`); };
+      img.src = reqThumb(r.target); };
+    load(); reqPrevTimer = setInterval(load, 1500);
+  } else {
+    pv.innerHTML = `<div class="ask-noprev">${L("After \"Allow\" the pointer becomes a crosshair —<br>click the window the agent should work in.<br>Right click or Esc cancels.")}</div>`;
+  }
+  $("#ask").classList.add("show");
+  setTimeout(() => $("#askDeny").focus(), 50);  // the safe answer has the focus
+  tickRequest();
+}
+function hideRequest() { REQ = null; clearInterval(reqPrevTimer); $("#ask").classList.remove("show"); }
+function tickRequest() {
+  if (!REQ) return;
+  const left = Math.max(0, Math.ceil(REQ.created + REQ.timeout - Date.now() / 1000));
+  $("#askLeft").textContent = left;
+  const ring = $("#askRing");
+  ring.style.strokeDasharray = RING; ring.style.strokeDashoffset = RING * (1 - left / REQ.timeout);
+  if (!left) hideRequest();
+}
+async function pollRequest() {
+  let r; try { r = (await api("/api/request")).request; } catch (e) { return; }
+  if (r && (!REQ || REQ.id !== r.id)) showRequest(r);
+  else if (!r && REQ) hideRequest();
+}
+async function answer(ok) {
+  if (!REQ) return;
+  const id = REQ.id; hideRequest();
+  try { await api("/api/answer", {id, ok}); toast(ok ? L("Access open — watch the agent work") : L("Denied")); loadLog(); }
+  catch (e) { toast(L("The request is no longer waiting for an answer"), true); }
+}
+$("#askAllow").onclick = () => answer(true);
+$("#askDeny").onclick = () => answer(false);
+addEventListener("keydown", (e) => { if (REQ && e.key === "Escape") answer(false); });
+setInterval(pollRequest, 600); setInterval(tickRequest, 1000);
+
+/* ---------- stars ---------- */
+(function stars() {
+  const c = $("#stars"), x = c.getContext("2d"), still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let P = [];
+  function size() {
+    c.width = innerWidth * devicePixelRatio; c.height = innerHeight * devicePixelRatio;
+    P = Array.from({length: Math.round(innerWidth * innerHeight / 5200)}, () => ({
+      x: Math.random() * c.width, y: Math.random() * c.height, r: (Math.random() ** 3 * 1.6 + .35) * devicePixelRatio,
+      a: Math.random() * .6 + .25, s: Math.random() * .002 + .0005, p: Math.random() * 6.28,
+      h: Math.random() < .15 ? "196,181,253" : Math.random() < .3 ? "165,243,252" : "255,255,255"}));
+  }
+  function draw(t) {
+    x.clearRect(0, 0, c.width, c.height);
+    for (const s of P) {
+      x.globalAlpha = still ? s.a : s.a * (.65 + .35 * Math.sin(t * s.s + s.p));
+      x.fillStyle = `rgb(${s.h})`; x.beginPath(); x.arc(s.x, s.y, s.r, 0, 6.283); x.fill();
+    }
+    if (!still) requestAnimationFrame(draw);
+  }
+  addEventListener("resize", () => { size(); if (still) draw(0); });
+  size(); requestAnimationFrame(draw);
+})();
+
+/* ---------- loop ---------- */
+(async function init() {
+  await loadState(); await loadWindows(true); refreshPreview(true); loadLog(); loadShots();
+  setInterval(loadState, 3000);
+  setInterval(() => { if (tab === "win" && !document.hidden) loadWindows(false); }, 4000);
+  setInterval(() => { if (!document.hidden) { epoch = Date.now(); if (tab === "win") loadWindows(false); else { monSig = ""; renderScreens(); } } }, 20000);
+  setInterval(() => { if (!document.hidden && $("#live").checked) refreshPreview(false); }, 3000);
+  setInterval(loadLog, 2000); setInterval(loadShots, 5000);
+})();
+</script>
+</body>
+</html>
