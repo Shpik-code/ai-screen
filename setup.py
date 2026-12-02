@@ -15,6 +15,8 @@ class BuildPy(build_py):
         dest = os.path.join(self.build_lib, "ai_screen")
         shutil.copy2(os.path.join(ROOT, "SKILL.md"), dest)
         shutil.copytree(os.path.join(ROOT, "assets"), os.path.join(dest, "assets"), dirs_exist_ok=True)
+        shutil.copytree(os.path.join(ROOT, "browser-extension"), os.path.join(dest, "browser-extension"),
+                        dirs_exist_ok=True)
 
 
 setup(cmdclass={"build_py": BuildPy})

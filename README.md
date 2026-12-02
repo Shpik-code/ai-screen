@@ -160,6 +160,21 @@ so `git pull` never conflicts with them. The app has a settings screen for the c
 | `overlay_idle_minutes` | after this many idle minutes access ends |
 | `mouse_speed`, `scroll_speed`, `typing_speed` | 0.25 to 4 |
 | `overlay_style` | `cosmic`, `minimal` or `bright` |
+| `background_mode` | `false` by default; switch it on in the app (below) |
+
+### Background mode (browsers)
+
+Off by default. Switch it on in the app: Settings → Background mode. The agent then carries on in your
+open tab without touching your mouse and keyboard: clicks and typing go straight into the page, the
+window may stay behind others, and you keep working. The hard chat task (find a chat among 50, a
+message among 300, edit it) took 0.3 s this way instead of 10 s with the mouse.
+
+It needs the small ai-screen extension once per browser: open `chrome://extensions` (Yandex:
+`browser://extensions`), turn on Developer mode, "Load unpacked", pick the `browser-extension` folder
+(the app has a button that opens it). Chrome, Yandex Browser, Edge, Brave, Chromium. **Firefox is not
+supported.** While the agent works the browser shows its own bar "ai-screen is debugging this browser";
+`done` removes it. The extension talks only to ai-screen on this computer (native messaging, no network
+port), and every task still starts with your "Allow".
 
 On Windows, `pip install "ai-screen[ocr] @ git+https://github.com/Shpik-code/ai-screen"` makes OCR a lot faster.
 

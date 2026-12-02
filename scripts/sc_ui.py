@@ -271,8 +271,10 @@ class Panel:
         import sc_overlay
         cfg = core.load_config()
         style = cfg.get("overlay_style") if cfg.get("overlay_style") in sc_overlay.STYLES else "cosmic"
+        import sc_bg
         return {**{k: cfg[k] for k in core.SPEED_KEYS}, "overlay_style": style,
                 "language": cfg["language"], "lang": __import__("sc_i18n").current(),
+                "background_mode": cfg["background_mode"], "bg": sc_bg.status(),
                 "styles": [{"key": k, "name": T(*v["name"]), "outer": v["outer"], "inner": v["inner"], "hl": v["hl"],
                             "comets": bool(v["comets"])} for k, v in sc_overlay.STYLES.items()]}
 
@@ -296,6 +298,15 @@ class Panel:
         if body.get("language") in ("auto", "en", "ru") and raw.get("language", "auto") != body["language"]:
             raw["language"] = body["language"]
             changed.append(f"language={body['language']}")
+        if isinstance(body.get("background_mode"), bool) and raw.get("background_mode", False) != body["background_mode"]:
+            import sc_bg
+            raw["background_mode"] = body["background_mode"]
+            changed.append(f"background_mode={body['background_mode']}")
+            if body["background_mode"]:
+                sc_bg.install_hosts()  # the browsers may now start the bridge for the extension
+            else:
+                sc_bg.detach_all()
+                sc_bg.remove_hosts()
         if changed:
             os.makedirs(os.path.dirname(os.path.abspath(core.CONFIG_FILE)), exist_ok=True)
             tmp = core.CONFIG_FILE + ".tmp"
@@ -430,6 +441,11 @@ def make_handler(panel):
                     panel.answer(body)
                 elif path == "/api/revoke":
                     panel.revoke()
+                elif path == "/api/bg-folder":  # the folder to pick in the browser's "Load unpacked"
+                    import subprocess
+                    import sc_bg
+                    opener = ["explorer"] if core.IS_WIN else ["xdg-open"]
+                    subprocess.Popen(opener + [sc_bg.EXTENSION_DIR], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 else:
                     return self._send(404, {"error": "not found"})
                 return self._send(200, {"ok": True})

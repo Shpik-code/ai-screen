@@ -193,6 +193,20 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
   border:3px solid var(--cyan);box-shadow:0 0 14px rgba(125,211,252,.6)}
 input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:#e0f2fe;border:3px solid var(--cyan)}
 .styles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.bgmode{padding:14px;border-radius:14px;background:rgba(148,163,255,.05);border:1px solid var(--line)}
+.toggle{display:flex;align-items:center;gap:12px;cursor:pointer}
+.toggle input{position:absolute;opacity:0;width:0;height:0}
+.toggle .knob{flex:none;width:42px;height:24px;border-radius:999px;background:rgba(148,163,255,.18);position:relative;transition:background .2s}
+.toggle .knob::after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#e0f2fe;transition:transform .2s}
+.toggle input:checked + .knob{background:linear-gradient(90deg,var(--violet),var(--cyan))}
+.toggle input:checked + .knob::after{transform:translateX(18px)}
+.toggle input:focus-visible + .knob{outline:2px solid var(--cyan);outline-offset:2px}
+.bgmode .hint{margin:10px 0 0;line-height:1.45}
+.bgmode .warn{color:#fcd34d}
+.bg-steps{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.bg-steps ol{margin:8px 0 10px;padding-left:20px;color:var(--muted);font-size:12.5px;line-height:1.6}
+.bg-steps code{font-family:var(--mono);color:var(--cyan)}
+.bg-ok{color:#86efac}
 .style{padding:10px;border-radius:14px;border:1px solid var(--line);background:rgba(8,10,26,.6);text-align:left}
 .style:hover{border-color:var(--line-2)}
 .style.sel{box-shadow:var(--glow);border-color:transparent}
@@ -372,6 +386,22 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;bac
     <div class="styles" id="langs"></div>
     <h3>Window frame and highlight</h3>
     <div class="styles" id="styles"></div>
+    <h3>Background mode</h3>
+    <div class="bgmode">
+      <label class="toggle"><input type="checkbox" id="bgOn"><span class="knob"></span><b>Work in the browser without the mouse</b></label>
+      <div class="hint">The agent carries on in your open tab: clicks and typing go straight into the page, so your mouse and keyboard stay yours and the window may stay behind others. Several times faster.</div>
+      <div class="hint">Chrome, Yandex Browser, Edge, Brave, Chromium. <span class="warn">Firefox is not supported.</span> While the agent works, the browser shows its own bar “ai-screen is debugging this browser”.</div>
+      <div class="bg-steps" id="bgSteps" hidden>
+        <div class="hint" id="bgState">—</div>
+        <ol id="bgHow">
+          <li>Open the extensions page: <code>chrome://extensions</code> (Yandex: <code>browser://extensions</code>)</li>
+          <li>Turn on “Developer mode”</li>
+          <li>“Load unpacked” → choose the ai-screen extension folder</li>
+        </ol>
+        <button class="btn sm" id="bgFolder">Open the extension folder</button>
+        <button class="btn sm ghost" id="bgCopy">Copy the path</button>
+      </div>
+    </div>
     <div class="row"><span class="saved" id="saved">Saved</span></div>
   </div>
 </div>
@@ -632,7 +662,7 @@ async function openSettings() {
     r.oninput = () => { SET[s.key] = sync(); queueSave(); };
     r.ondblclick = () => { r.value = 0.5; SET[s.key] = sync(); queueSave(); };
   }
-  renderStyles(); renderLangs();
+  renderStyles(); renderLangs(); renderBg();
   $("#sheet").classList.add("show");
 }
 function renderLangs() {
@@ -654,10 +684,31 @@ $("#styles").addEventListener("click", (e) => {
   const b = e.target.closest("[data-style]"); if (!b) return;
   SET.overlay_style = b.dataset.style; renderStyles(); queueSave();
 });
+function browserName(ua) {
+  return /YaBrowser/.test(ua) ? L("Yandex Browser") : /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" :
+    /Vivaldi/.test(ua) ? "Vivaldi" : /Chrome\//.test(ua) ? "Chrome / Chromium" : L("a browser");
+}
+function renderBg() {
+  $("#bgOn").checked = !!SET.background_mode;
+  $("#bgSteps").hidden = !SET.background_mode;
+  const on = (SET.bg && SET.bg.connected) || [];
+  const st = $("#bgState");
+  st.className = "hint" + (on.length ? " bg-ok" : "");
+  st.textContent = on.length ? L("The extension is connected in: ") + [...new Set(on.map(browserName))].join(", ")
+    + ". " + L("Nothing else to do.") : L("The extension is not connected yet. Add it once in each browser:");
+  $("#bgHow").hidden = !!on.length;
+}
+$("#bgOn").onchange = () => { SET.background_mode = $("#bgOn").checked; renderBg(); queueSave(); };
+$("#bgFolder").onclick = async () => { try { await api("/api/bg-folder", {}); } catch (e) { toast(e.message, true); } };
+$("#bgCopy").onclick = async () => {
+  try { await navigator.clipboard.writeText(SET.bg.extension_dir); toast(L("Copied: ") + SET.bg.extension_dir); }
+  catch (e) { toast(SET.bg.extension_dir); }
+};
 function queueSave(reload) {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => {
-    const body = {overlay_style: SET.overlay_style, language: SET.language}; for (const s of SLIDERS) body[s.key] = SET[s.key];
+    const body = {overlay_style: SET.overlay_style, language: SET.language, background_mode: !!SET.background_mode};
+    for (const s of SLIDERS) body[s.key] = SET[s.key];
     try { await api("/api/settings", body); $("#saved").classList.add("show"); setTimeout(() => $("#saved").classList.remove("show"), 1200); loadLog();
       if (reload) setTimeout(() => location.reload(), 300); }
     catch (e) { toast(L("Could not save: ") + e.message, true); }

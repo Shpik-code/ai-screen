@@ -14,7 +14,7 @@ from sc_common import Denied, Fail
 import sc_i18n
 from sc_i18n import T
 
-VERSION = "2.2.1"
+VERSION = "2.3.0"
 IS_WIN = sys.platform == "win32"
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE_DIR = (os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "screenctl") if IS_WIN
@@ -140,6 +140,8 @@ def load_config():
     cfg.setdefault("overlay_style", "cosmic")
     if cfg.get("language") not in ("auto", "en", "ru"):
         cfg["language"] = "auto"
+    # background mode (browser extension, no mouse): only the user turns it on, in the app
+    cfg["background_mode"] = cfg.get("background_mode") is True
     sc_i18n.configure(cfg["language"])
     return cfg
 

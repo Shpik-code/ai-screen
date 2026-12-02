@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.3.0
+
+- Background mode for Chromium browsers (off by default, switched on in the app): the ai-screen
+  extension lets the agent work in the user's open tab without the mouse and keyboard, through the
+  browser's debugger protocol and native messaging. Firefox is not supported.
+- Browsers read as text through AT-SPI (div text, lazy trees); a one-time consent switches page text on
+  (`screenctl setup`).
+- OCR (tesseract) and Pillow/python-xlib are fetched without root on first need.
+- `select window 'tab name'` finds a browser tab and switches to it.
+- Clicks avoid controls lying over the target; scrolling works in side panels and jumps to far elements.
+- `goto` refuses terminals and waits for the typed address to show up.
+- A clear message on Wayland; user settings are no longer in git (`config.example.json`).
+
 ## 2.2.1
 
 - Linux/X11: an "Allow" given while synthetic input (XTEST: xdotool, screenctl, any other tool) was

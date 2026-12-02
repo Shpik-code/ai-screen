@@ -88,6 +88,14 @@ links, scroll with the wheel (`scroll down 5 --at X Y`), search with your eyes (
 In both modes: inner panels (chat, lists, code) scroll only with the pointer over them
 (`scroll … --at X Y` inside the panel).
 
+**Background mode (only if the user switched it on in the app).** In Chrome / Yandex / Edge / Brave
+with the ai-screen extension, the steps go straight into the user's open tab: no pointer movement, the
+window may stay behind others, the user keeps working. You use the same commands; output says
+"background mode". Coordinates are then page px, and `shot` is taken by the browser in the same px, so
+`click X Y` after a `shot` still lands right. A stderr note "extension is not connected" means it runs
+with the mouse as usual; you may tell the user once that they can add the extension (app → Settings →
+Background mode). Firefox is never driven this way. Never switch the mode on yourself.
+
 ## Commands
 
 Coordinates are screenshot pixels of the target (after `see`/`find` they work; a `shot` is not required).

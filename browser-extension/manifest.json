@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "ai-screen",
+  "version": "1.0.0",
+  "description": "Lets the ai-screen agent work in your open tab without your mouse and keyboard, after you allow it in the ai-screen app.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA16Fs0ydTtlmdqsVFiJX2nTPNvs39SCvyxhhfyTRSlglZBeh0ukkGjAsNV2ufpwr8MICq//9IsRt44QJ030pd0It4quCHSzuWEIC/Muog4486CcOJcLkpE9GUaefghIlw4W/1mRf0e0a3V7W5IAcizycJy5rhbn0Lhpqm7hcRGRjzRBxAG8EcQjQpFXu2jpZMtQhIc5rQzzUmUXjubcxg3MYp0s+CT/YuhPrpMwVZIsc9jGGeuWggwjqYoZxl7MrfYA8m/2TVai3YmJaXdSzIWm27kz6WfUV8pnjHoWxoEUbUCFxAopRMTGt8zbnp1kNVCN1G/3uZLnbzYhvzjttHhQIDAQAB",
+  "permissions": ["debugger", "nativeMessaging", "tabs", "alarms"],
+  "background": { "service_worker": "background.js" },
+  "icons": { "128": "icon128.png" }
+}

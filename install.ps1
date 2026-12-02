@@ -34,7 +34,7 @@ if ($srcFull -ne $destFull) {
     if ($running.Count) { Start-Sleep -Milliseconds 500 }
     if (Test-Path (Join-Path $Dest "scripts")) { Remove-Item -Recurse -Force (Join-Path $Dest "scripts") }
     if (Test-Path (Join-Path $Dest "assets")) { Remove-Item -Recurse -Force (Join-Path $Dest "assets") }
-    foreach ($item in @("SKILL.md", "README.md", "README.ru.md", "LICENSE", "config.example.json", "scripts", "assets", "install.sh", "install.ps1")) {
+    foreach ($item in @("SKILL.md", "README.md", "README.ru.md", "LICENSE", "config.example.json", "scripts", "assets", "browser-extension", "install.sh", "install.ps1")) {
         $p = Join-Path $src $item
         if (Test-Path $p) { Copy-Item -Recurse -Force $p $Dest }
     }

@@ -48,7 +48,7 @@ packages = ["ai_screen"]
 package-dir = { "ai_screen" = "scripts" }
 
 [tool.setuptools.package-data]
-ai_screen = ["ui/*", "SKILL.md", "assets/*"]
+ai_screen = ["ui/*", "SKILL.md", "assets/*", "browser-extension/*", "ai-screen-bridge", "ai-screen-bridge.cmd"]
 
 [tool.setuptools.dynamic]
 version = { attr = "ai_screen.sc_core.VERSION" }

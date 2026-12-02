@@ -113,16 +113,26 @@ BATCH_LOOKS = {"shot", "zoom"}
 BATCH_SETTLE_MS = 1500
 
 
+def plan_for(c, cmd, args):
+    """A step's plan: through the browser extension in background mode, else with the mouse and keyboard."""
+    import sc_bg
+    plan = sc_bg.planner_for(c, cmd, args)
+    if plan is not None:
+        plan.bg = True
+        return plan
+    return PLANNERS[cmd](c, args)
+
+
 def cmd_batch(c, args, parser):
     steps = parse_batch(read_stdin(), parser)
-    plans = [PLANNERS[s.cmd](c, prepare_args(s)) for s in steps]
+    plans = [plan_for(c, s.cmd, prepare_args(s)) for s in steps]
     gate(c, plans)
     try:
         touch_active(c)
         dirty = False
         for i, (s, p) in enumerate(zip(steps, plans), 1):
             try:
-                if dirty and s.cmd in BATCH_LOOKS:
+                if dirty and s.cmd in BATCH_LOOKS and not getattr(p, "bg", False):
                     import sc_images
                     waited, settled = sc_images.wait_stable(c, resolve_target(c), BATCH_SETTLE_MS)
                     print(f"waited {waited} ms for the screen to settle" + ("" if settled else " (still changing)"))
@@ -163,7 +173,9 @@ def cmd_pointer(c, args):
 
 
 def cmd_done(c, args):
+    import sc_bg
     import sc_images
+    sc_bg.detach_all()  # the browser's "debugging" bar goes away with it
     c.st["active_until"] = 0
     hl = c.st.get("highlight")
     if hl and hl.get("until", 0) < time.time():
@@ -429,7 +441,12 @@ def build_parser():
 
 
 def run_gated(c, args):
-    plan = PLANNERS[args.cmd](c, prepare_args(args))
+    plan = plan_for(c, args.cmd, prepare_args(args))
+    if not getattr(plan, "bg", False):
+        import sc_bg
+        note = sc_bg.note_unavailable(c) if args.cmd in sc_bg.COMMANDS else None
+        if note:
+            print(f"note: {note}", file=sys.stderr)
     gate(c, [plan])
     try:
         if args.cmd in FRAMED and args.cmd != "select":
