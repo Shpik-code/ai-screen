@@ -137,7 +137,8 @@ def pause_reason_ru(info):
         return how
     mins = int(max(0, time.time() - since) // 60)
     ago = f"{mins} мин" if mins < 60 else (f"{mins // 60} ч {mins % 60} мин" if mins < 2880 else f"{mins // 1440} дн.")
-    return f"{how} {time.strftime('%d.%m в %H:%M', time.localtime(since))} ({ago} назад)".strip()
+    t = time.localtime(since)  # ASCII formats only: strftime fails on Cyrillic on Windows with Python 3.9
+    return f"{how} {time.strftime('%d.%m', t)} в {time.strftime('%H:%M', t)} ({ago} назад)".strip()
 
 
 def log_auto(mode, plans):
