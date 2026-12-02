@@ -150,7 +150,7 @@ def cmd_batch(c, args, parser):
 def cmd_target(c, args):
     raw = c.st.get("target")
     if is_paused(c.st):
-        print(f"PAUSED by the user {_core.pause_reason(_core.pause_info(c.st))}; `screenctl resume` asks to lift it")
+        print(f"PAUSED by the user {_core.pause_reason(_core.pause_info(c.st))}; the next command asks them again")
     if not raw:
         print("no target selected (defaults to the whole screen)")
         return
@@ -231,11 +231,9 @@ def cmd_doctor(args):
     st = load_state()
     if is_paused(st):
         print(f"paused: YES — the user stopped the agent {_core.pause_reason(_core.pause_info(st))}; "
-              "`resume` asks to lift it")
+              "the next command asks them again (or `resume`)")
     else:
         print("paused: no")
-    hours = cfg.get("pause_expire_hours", 0)
-    print(f"a stop lifts itself: {f'after {hours} h' if hours else 'never (pause_expire_hours: 0)'}")
     g = st.get("grant") or {}
     left = int(g.get("until", 0) - time.time())
     print(f"grant: {(g.get('scope') or {}).get('kind', '?')}, {left}s left" if left > 0 else "grant: none")

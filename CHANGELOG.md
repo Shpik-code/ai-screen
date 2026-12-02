@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.3.2
+
+- **A stop no longer locks the agent out.** Ctrl+Alt+Q or the app's stop button cuts off what the agent
+  is doing right now. When you ask it for something again, it simply shows the permission request (with
+  when and how you stopped it), and your "Allow" lifts the stop. Closing the app lifts a stop too, so a
+  forgotten one never lingers. The `pause_expire_hours` setting, the close warning and the "turn it back
+  on?" question from 2.3.1 are gone: they are not needed any more.
+
 ## 2.3.1
 
 - A stop now says how and when it was set ("with the Emergency stop button on 30.11 at 22:42, 17 h ago"):

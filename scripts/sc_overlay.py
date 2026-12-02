@@ -362,7 +362,7 @@ class Controller:
         self.hide_highlight()
         msg = self.s.image()
         msg.set(render_tag(T("ai-screen · agent stopped", "ai-screen · агент отключён"),
-                           T("to resume: the app or `screenctl resume`", "включить снова: панель или screenctl resume"),
+                           T("it asks you again before it goes on", "прежде чем продолжить, он снова спросит вас"),
                            ROSE))
         mons = self.s.backend.monitors()
         m = next((m for m in mons if m.get("primary")), mons[0])

@@ -143,6 +143,8 @@ Coordinates are screenshot pixels of the target (after `see`/`find` they work; a
   "outside the target" → `see`.
 - `3`: **DENIED / PAUSED / FAILSAFE**: the user refused or stopped the agent. Repeat nothing, ask in chat.
   PAUSED says how and when the stop was set (hotkey or the app's button, date, how long ago): tell the user.
+  A stop cuts off the current work only: when the user asks for something again, just carry on; the next
+  command shows them the permission request, and "Allow" lifts the stop.
   They say "continue" → `screenctl resume` (it asks them once).
 - `4`: a `find`/`wait`/`expect` condition is not met: not an error, re-plan from what was printed.
 

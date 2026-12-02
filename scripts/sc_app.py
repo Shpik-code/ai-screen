@@ -48,6 +48,7 @@ def run(core, agent=False):
     try:
         _run(core, AutoClose(core, agent))
     finally:
+        lift_stop_on_close(core)
         sc_overlay._unlock(lock)
 
 
@@ -113,6 +114,17 @@ def _run(core, closer):
                      "plain \"Allow / Deny\" dialog.",
                      f"Для окна ai-screen нужен {need}.\n\nПока его нет, запросы агента показываются "
                      "обычным окном «Разрешить / Отклонить»."))
+
+
+def lift_stop_on_close(core):
+    """Closing the app ends a stop made in it or with the hotkey: a forgotten stop must not linger for days.
+    The agent still has to ask again: the stop took its access away."""
+    try:
+        if core.is_paused():
+            core.set_paused(False, "app closed")
+            core.log("app closed: the stop is lifted; the agent asks for access again")
+    except OSError:
+        pass
 
 
 def _tell_user(text):
@@ -296,18 +308,8 @@ def _run_webview(core, sc_ui, closer):
     import webview  # pip install pywebview
     srv, url = sc_ui.start_server(0, app_mode=True)
     try:
-        from sc_i18n import T
-        quit_msg = T("The agent is stopped and stays stopped after you close the app: it can do nothing until "
-                     "you press \"Resume\" here (or allow `screenctl resume`). Close anyway?",
-                     "Агент остановлен и останется на паузе после закрытия: он ничего не сможет делать, пока вы "
-                     "не нажмёте здесь «Возобновить» (или не разрешите `screenctl resume`). Всё равно закрыть?")
-        try:
-            win = webview.create_window(TITLE, url, width=1440, height=920, min_size=(900, 600),
-                                        background_color="#04050D", text_select=False,
-                                        localization={"global.quitConfirmation": quit_msg})
-        except TypeError:  # older pywebview without `localization`
-            win = webview.create_window(TITLE, url, width=1440, height=920, min_size=(900, 600),
-                                        background_color="#04050D", text_select=False)
+        webview.create_window(TITLE, url, width=1440, height=920, min_size=(900, 600),
+                              background_color="#04050D", text_select=False)
 
         def watch_requests():
             last, native = None, _NativeWin()
@@ -330,13 +332,8 @@ def _run_webview(core, sc_ui, closer):
                 except Exception:
                     pass
                 last = rid
-                try:  # closing the app while the agent is stopped: warn that the stop stays in force
-                    win.confirm_close = core.is_paused()
-                except Exception:
-                    pass
                 if closer.should_close(bool(rid)):
                     core.log("app: the agent is finished, closing the window it opened")
-                    win.confirm_close = False
                     native.close()
                     return
                 time.sleep(0.3)

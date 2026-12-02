@@ -14,7 +14,7 @@ from sc_common import Denied, Fail
 import sc_i18n
 from sc_i18n import T
 
-VERSION = "2.3.1"
+VERSION = "2.3.2"
 IS_WIN = sys.platform == "win32"
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE_DIR = (os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "screenctl") if IS_WIN
@@ -129,7 +129,7 @@ def load_config():
     if cfg["confirm"] not in ("window", "each", "session"):
         cfg["confirm"] = "each"  # unknown value: fall back to the strictest mode
     for key, lo, hi, default in (("session_minutes", 1, 120, 10), ("dialog_timeout_s", 10, 600, 120),
-                                 ("overlay_idle_minutes", 1, 240, 10), ("pause_expire_hours", 0, 168, 0)):
+                                 ("overlay_idle_minutes", 1, 240, 10)):
         try:
             cfg[key] = max(lo, min(int(cfg.get(key, default)), hi))
         except (TypeError, ValueError):
@@ -236,18 +236,7 @@ def pause_reason(info):
 
 
 def is_paused(st=None):
-    info = pause_info(st)
-    if not info:
-        return False
-    hours = load_config().get("pause_expire_hours", 0)
-    if hours and info["since"] and time.time() - info["since"] > hours * 3600:
-        try:  # the user chose stops that lift themselves after so many hours
-            set_paused(False, "expired")
-            log(f"stop lifted by itself after {hours} h (pause_expire_hours): it was set {pause_reason(info)}")
-            return False
-        except OSError:
-            return True
-    return True
+    return pause_info(st) is not None
 
 
 def set_paused(on, who):
@@ -575,12 +564,17 @@ def check_paused():
     # re-read from disk: the panel or the hotkey can stop the agent while a batch is running
     if is_paused():
         info = pause_info() or {}
-        raise Denied(f"PAUSED: the user stopped the agent {pause_reason(info)}. Do not continue; tell the user "
-                     "how and when it was stopped and ask what to do (if they say continue: `screenctl resume`).")
+        raise Denied(f"PAUSED: the user stopped the agent {pause_reason(info)}. Do not continue and do not "
+                     "retry now; tell the user it was stopped and ask what to do. When they ask for something "
+                     "again, just go on: the next command shows them the permission request again.")
 
 
 def failsafe(c):
     check_paused()
+    corner_failsafe(c)
+
+
+def corner_failsafe(c):
     px, py = c.be.pointer()
     if list(c.st.get("agent_pointer") or []) == [px, py]:
         return  # the agent's own last move ended there, not the user's

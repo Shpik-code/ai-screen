@@ -293,10 +293,10 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;bac
     </div>
     <button class="btn ghost" id="setBtn" title="Mouse, scroll and typing speed; frame style; language">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Settings</button>
-    <button class="stop" id="stopBtn" title="Every next action of the agent is refused until you resume">Emergency stop</button>
+    <button class="stop" id="stopBtn" title="Cuts off what the agent is doing; to go on it has to ask you again">Emergency stop</button>
   </header>
 
-  <div class="banner" id="pausedBanner"><span>The agent is paused: all its screenshots and actions are refused now. Press "Resume" to let it ask again.</span> <b id="pauseWhen"></b></div>
+  <div class="banner" id="pausedBanner"><span>The agent is stopped: what it was doing is cut off. When it needs the screen again, it asks you once more; closing this app also ends the stop.</span> <b id="pauseWhen"></b></div>
 
   <div class="grid">
     <section class="card" aria-label="Choose the target">
@@ -487,7 +487,6 @@ async function loadState() {
   sb.textContent = S.paused ? L("Resume") : L("Emergency stop"); sb.classList.toggle("resume", S.paused);
   $("#pausedBanner").classList.toggle("show", S.paused);
   $("#pauseWhen").textContent = S.paused ? pauseWhen(S.pause) : "";
-  askResumeOnce();
   $("#nMon").textContent = S.monitors.length;
   const r = S.resolved;
   $("#tname").textContent = S.error ? L("Target not available") : S.name;
@@ -609,20 +608,9 @@ function pauseWhen(p) {
   const when = `${pad(d.getDate())}.${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   return L("Stopped {0} on {1} ({2} ago).", how, when, ago(Date.now() / 1000 - p.since));
 }
-let resumeAsked = false;
-async function askResumeOnce() {
-  // opened again long after a stop: the user may have forgotten it, so ask once per app start
-  if (resumeAsked || !S.paused) return;
-  resumeAsked = true;
-  const p = S.pause || {};
-  if (!p.since || Date.now() / 1000 - p.since < 3600) return;
-  if (!confirm(L("The agent was stopped {0} ago ({1}). Turn it back on?", ago(Date.now() / 1000 - p.since), pauseWhen(p)))) return;
-  try { await api("/api/pause", {paused:false}); toast(L("The agent may ask for permission again")); loadState(); loadLog(); }
-  catch (e) { toast(L("Failed: ") + e.message, true); }
-}
 $("#stopBtn").onclick = async () => {
   const p = !(S && S.paused);
-  try { await api("/api/pause", {paused:p}); toast(p ? L("Agent stopped: all its requests will be refused") : L("The agent may ask for permission again")); loadState(); loadLog(); }
+  try { await api("/api/pause", {paused:p}); toast(p ? L("Agent stopped: it has to ask you again to go on") : L("The agent may ask for permission again")); loadState(); loadLog(); }
   catch (e) { toast(L("Failed: ") + e.message, true); }
 };
 $("#revokeBtn").onclick = async () => { await api("/api/revoke", {}); toast(L("Session permission revoked")); loadState(); loadLog(); };

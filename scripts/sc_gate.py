@@ -53,8 +53,9 @@ def auto_approves(c):
 
 def gate(c, plans, allow_paused=False):
     """Ask the person at this machine. Raises Denied unless they allow it."""
-    if not allow_paused:
-        core.check_paused()
+    # a stop ends the agent's work at once (running steps check it); a new command after it does not
+    # fail: it asks the user again, and their "Allow" lifts the stop
+    stopped = None if allow_paused else core.pause_info()
     cfg = c.cfg
     now = time.time()
     grant = c.st.get("grant") or {}
@@ -77,6 +78,11 @@ def gate(c, plans, allow_paused=False):
             c.approved_by = "grant"
             return
     body, points = describe(plans)
+    if stopped:
+        body = T(f"You stopped the agent {core.pause_reason(stopped)}. It asks to go on; if you allow, the stop "
+                 "is lifted.\n\n",
+                 f"Вы остановили агента {pause_reason_ru(stopped)}. Он просит продолжить; если разрешите, "
+                 "остановка снимется.\n\n") + body
     base_body = body
     if cfg["confirm"] == "session":
         body += T(f"\n\nSession mode: if you allow, for {cfg['session_minutes']} min the agent can take "
@@ -91,7 +97,7 @@ def gate(c, plans, allow_paused=False):
                   "мышью, кликать, выделять текст и печатать — пока не закончит или пока вы не нажмёте "
                   f"{hotkey_text(cfg)}. Рамка вокруг цели показывает, что доступ открыт.")
     if not allow_paused:
-        core.failsafe(c)
+        core.corner_failsafe(c)
     req_target = next((p.target for p in plans if p.target), None)
     if req_target is None and not any(p.label == "select pick" for p in plans):
         req_target = c.st.get("target") or {"kind": "screen"}
@@ -115,9 +121,23 @@ def gate(c, plans, allow_paused=False):
         raise Denied("DENIED by the user (or no answer in time). Do not retry the same action; "
                      "ask the user in chat what they want instead.")
     c.approved_by = "user"
+    if stopped and core.is_paused():
+        core.set_paused(False, "allowed again")
+        core.log("the user allowed the agent to go on: the stop is lifted")
+        c.st["paused"] = False
     time.sleep(0.25)  # let the dialog vanish before anything is captured
     if cfg["confirm"] in ("session", "window") and not resume:
         c.st["grant_pending"] = True
+
+
+def pause_reason_ru(info):
+    how = {"hotkey": "горячей клавишей", "panel": "кнопкой «Стоп-кран» в приложении"}.get(info.get("who"), "")
+    since = info.get("since")
+    if not since:
+        return how
+    mins = int(max(0, time.time() - since) // 60)
+    ago = f"{mins} мин" if mins < 60 else (f"{mins // 60} ч {mins % 60} мин" if mins < 2880 else f"{mins // 1440} дн.")
+    return f"{how} {time.strftime('%d.%m в %H:%M', time.localtime(since))} ({ago} назад)".strip()
 
 
 def log_auto(mode, plans):

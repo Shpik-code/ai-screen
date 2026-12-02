@@ -99,12 +99,28 @@ class GateTest(GateCase):
             sc_gate.gate(c, [select(WINDOW)])
         self.assertNotIn("grant_pending", c.st)
 
-    def test_paused_refuses_even_with_a_grant(self):
+    def test_after_a_stop_the_next_command_asks_again_and_allow_lifts_it(self):
         c = self.gate_ctx(grant=self.grant(WINDOW))
-        core.set_paused(True, "test")
+        core.set_paused(True, "panel")
+        c.st = core.load_state()  # the stop dropped the grant
+        sc_gate.gate(c, [action()])
+        self.assertEqual(self.asked, [["click 1,1"]])
+        self.assertFalse(core.is_paused())
+
+    def test_after_a_stop_deny_keeps_it(self):
+        c = self.gate_ctx(grant=self.grant(WINDOW))
+        core.set_paused(True, "panel")
+        self.answer = False
         with self.assertRaises(Denied):
             sc_gate.gate(c, [action()])
-        self.assertEqual(self.asked, [])
+        self.assertTrue(core.is_paused())
+
+    def test_a_live_grant_does_not_skip_the_question_after_a_stop(self):
+        c = self.gate_ctx(grant=self.grant(WINDOW))
+        with open(core.PAUSE_FILE, "w") as f:  # a stop set while this command already held the grant
+            f.write("0 hotkey")
+        sc_gate.gate(c, [action()])
+        self.assertEqual(len(self.asked), 1)
 
     def test_resume_is_never_auto_approved(self):
         c = self.gate_ctx(grant=self.grant({"kind": "screen"}))

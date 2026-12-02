@@ -42,24 +42,16 @@ class PauseTest(StateDirCase):
         self.assertIn("stop hotkey", str(e.exception))
         self.assertIn("ago", str(e.exception))
 
-    def test_stop_stays_without_expiry(self):
+    def test_a_stop_stays_while_the_app_is_open(self):
         with open(core.PAUSE_FILE, "w") as f:
             f.write(f"{time.time() - 30 * 86400} panel\n")
         self.assertTrue(core.is_paused())
 
-    def test_stop_lifts_itself_after_the_chosen_hours(self):
-        with open(core.PAUSE_FILE, "w") as f:
-            f.write(f"{time.time() - 13 * 3600} panel\n")
-        cfg = dict(core.load_config(), pause_expire_hours=12)
-        with mock.patch.object(core, "load_config", lambda: cfg):
-            self.assertFalse(core.is_paused())
-        self.assertFalse(os.path.exists(core.PAUSE_FILE))
-
-    def test_recent_stop_does_not_expire(self):
+    def test_closing_the_app_lifts_a_stop(self):
+        import sc_app
         core.set_paused(True, "panel")
-        cfg = dict(core.load_config(), pause_expire_hours=12)
-        with mock.patch.object(core, "load_config", lambda: cfg):
-            self.assertTrue(core.is_paused())
+        sc_app.lift_stop_on_close(core)
+        self.assertFalse(core.is_paused())
 
     def test_old_format_without_time_still_stops(self):
         with open(core.PAUSE_FILE, "w") as f:
