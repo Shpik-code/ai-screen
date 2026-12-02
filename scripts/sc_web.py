@@ -23,12 +23,20 @@ ADDRESS_NAMES = ("address and search bar", "адресная строка", "sea
                  "введите поисковый запрос или адрес", "поиск или адрес", "address bar")
 URL_RE = re.compile(r"^[a-z][a-z0-9+.-]*:(//)?\S+$|^[\w.-]+\.[a-z]{2,}(:\d+)?(/\S*)?$", re.I)
 SAFE_SCHEMES = ("http://", "https://")
+# goto types an address and presses Enter: that must land in a browser, never in a shell
+BROWSER_RE = re.compile(r"firefox|chrom|yandex|msedge|\bedge\b|brave|opera|vivaldi|librewolf|waterfox|"
+                        r"tor ?browser|epiphany|falkon|palemoon|seamonkey|browser\.exe", re.I)
+TERMINAL_RE = re.compile(r"term|alacritty|kitty|konsole|tilix|guake|terminator|wezterm|foot\b|st-256|"
+                         r"cmd\.exe|powershell|pwsh|conhost|windowsterminal|putty|mintty|mobaxterm|"
+                         r"winbox|remmina|ssh", re.I)
 PAGE_TEXT_MAX = 300      # characters of one element shown by `page`
-REVEAL_STEPS = 14        # wheel bursts before giving up
+REVEAL_STEPS = 20        # wheel bursts (and settle checks) before giving up
 WHEEL_PX = 100           # page pixels per wheel click in Chromium/Firefox at 100 % (a guess; we re-read anyway)
 MAX_TICKS = 10
 SETTLE_S = 1.2           # smooth scrolling in Chromium/Edge takes a few hundred ms to finish
 SETTLE_POLL_S = 0.12
+FOCUS_WAIT_S = 1.0       # for the address bar to report focus after Ctrl+L
+JUMP_SCREENS = 2         # farther than this: jump there through accessibility, then finish with the wheel
 GOTO_TIMEOUT_S = 20
 
 
@@ -154,9 +162,34 @@ def normalize_url(raw):
 
 def _same_address(shown, url):
     """Does the address bar text correspond to `url`? Browsers drop the scheme and a trailing slash."""
-    def strip(u):
-        return re.sub(r"^[a-z]+://", "", u.strip().lower()).rstrip("/")
+    def strip(u):  # browsers also show %-escapes decoded (Cyrillic paths)
+        from urllib.parse import unquote
+        return re.sub(r"^[a-z]+://", "", unquote(u.strip()).lower()).rstrip("/")
     return bool(shown) and (strip(shown) == strip(url) or strip(shown).startswith(strip(url)))
+
+
+def _front_class(c, t):
+    """Program/class of the window the keys will reach."""
+    if t["kind"] == "window":
+        return f"{t.get('class', '')} {t.get('title', '')}"
+    fg = c.be.active()
+    if not fg:
+        return ""
+    d = c.be.describe(fg)
+    return f"{d.get('class', '')} {d.get('title', '')}"
+
+
+def ensure_browser(c, t, els):
+    """goto presses Enter after the address: refuse anything that is not clearly a browser.
+
+    In a terminal an "address" like https://x/$(cmd) would run as a shell command.
+    """
+    who = _front_class(c, t)
+    if TERMINAL_RE.search(who) and not BROWSER_RE.search(who.split(" ", 1)[0]):
+        raise Fail(f"goto refused: the window in front looks like a terminal/remote console ({who.strip()[:60]}); "
+                   "it only types addresses into a browser")
+    if address_bar(els) is None and not BROWSER_RE.search(who):
+        raise Fail(f"goto works only in a browser window; no address bar found in «{who.strip()[:60]}»")
 
 
 def plan_goto(c, args):
@@ -165,7 +198,9 @@ def plan_goto(c, args):
 
     def run():
         t = st.front(c, args)
-        before = current_url(st.read_elements(c, t, ocr="never", args=args)[0])
+        els = st.read_elements(c, t, ocr="never", args=args)[0]
+        ensure_browser(c, t, els)
+        before = current_url(els)
         core.failsafe(c)
         core.ensure_focus(c)
         for attempt in (1, 2):
@@ -174,9 +209,13 @@ def plan_goto(c, args):
             core.ensure_focus(c)
             c.be.press_combo(["Control_L", "a"])  # replace whatever is in the address bar, all of it
             c.be.type_text(url, 0.004 / c.cfg.get("typing_speed", 1.0), check=core.make_check(c, focus_every=16))
-            time.sleep(0.1)
-            bar = address_bar(st.read_elements(c, core.resolve_target(c), ocr="never", args=args)[0])
-            typed = ((bar or {}).get("value") or "").strip()
+            deadline = time.time() + FOCUS_WAIT_S  # the tree shows the last keys a moment after they land
+            while True:
+                time.sleep(0.05)
+                bar = address_bar(st.read_elements(c, core.resolve_target(c), ocr="never", args=args)[0])
+                typed = ((bar or {}).get("value") or "").strip()
+                if not bar or _same_address(typed, url) or time.time() > deadline:
+                    break
             # the bar may hide "https://" or show a suggestion; it must at least hold what we typed
             if not bar or _same_address(typed, url):
                 break
@@ -206,10 +245,20 @@ def plan_goto(c, args):
 
 # ---------------------------------------------------------------- bringing an element into view
 
+def _well_inside(el, view):
+    m = view["h"] * 0.1
+    return view["y"] + m <= el["y"] and el["y"] + el["h"] <= view["y"] + view["h"] - m
+
+
+def _jump(el):
+    mod = sp.backend()
+    return bool(mod and hasattr(mod, "scroll_into_view") and mod.scroll_into_view(el))
+
+
 def reveal_to(c, t, query, role=None, nth=None, args=None):
     """Scroll the page with the wheel until `query` is in its middle part (or as close as the page
     allows: at the very top/bottom it stops moving). Returns the element."""
-    prev_cy = None
+    prev_cy, edge, jumped = None, False, False
     for _ in range(REVEAL_STEPS):
         core.check_paused()
         els, _ = st.read_elements(c, t, ocr="never", offscreen=True, args=args)
@@ -220,18 +269,29 @@ def reveal_to(c, t, query, role=None, nth=None, args=None):
         el = ms[0]
         cy = el["y"] + el["h"] / 2
         aim = view["y"] + view["h"] * 0.4
-        if sp.visible_in(el, view) and abs(cy - aim) < view["h"] * 0.35:
+        jumped_ok = jumped and _well_inside(el, view)  # after a jump anywhere clearly on screen is enough
+        if sp.visible_in(el, view) and (abs(cy - aim) < view["h"] * 0.35 or jumped_ok):
             return el
-        if prev_cy is not None and abs(cy - prev_cy) < 2:  # the wheel no longer moves it: page edge
+        if not jumped and abs(cy - aim) > view["h"] * JUMP_SCREENS and _jump(el):
+            jumped, prev_cy = True, None  # screens away: one jump through accessibility, not dozens of wheel clicks
+            t = core.resolve_target(c)
+            _settle(c, t, query, role, nth, cy, args)
+            continue
+        if prev_cy is not None and abs(cy - prev_cy) < 2:  # the wheel no longer moves it
             on_screen = sp.match(st.read_elements(c, t, ocr="never", args=args)[0], query, role, nth)
-            if on_screen:  # the accessibility tree itself says it is on screen now
+            if on_screen:  # the page end: the accessibility tree itself says it is on screen now
                 return on_screen[0]
-            raise st.NotMet(f"«{query}» does not come into view by scrolling the page (an inner scroll area?); "
-                            "try `scroll … --at X Y` over that area")
+            if edge:
+                raise st.NotMet(f"«{query}» does not come into view by scrolling the page (an inner scroll "
+                                "area?); try `scroll … --at X Y` over that area")
+            edge = True  # a short inner panel: try once more nearer its edge
         prev_cy = cy
         dy = cy - aim
         ticks = max(1, min(MAX_TICKS, round(abs(dy) / WHEEL_PX)))
-        px, py = view["x"] + view["w"] // 2, view["y"] + int(view["h"] * 0.5)
+        # the wheel goes over the element's own column: a chat list or side panel scrolls on its own,
+        # and the middle of the page would scroll something else
+        px = int(min(max(el["x"] + el["w"] / 2, view["x"] + 10), view["x"] + view["w"] - 10))
+        py = view["y"] + int(view["h"] * ((0.85 if dy > 0 else 0.15) if edge else 0.5))
         core.check_point_owner(c, px, py)
         if (px, py) != tuple(c.be.pointer()):
             core.glide(c, px, py)

@@ -7,7 +7,9 @@ Windows: the built-in Windows.Media.Ocr engine. In process through the optional 
 packages when they can be imported (fast: ~50 ms for 1280x720), otherwise through a
 PowerShell script (~1 s, no dependencies). The `winrt` packages are looked up in the
 normal path and in `<skill>/pydeps`; nothing is installed here.
-Linux: the `tesseract` command line tool (rus+eng) when it is installed.
+Linux: the `tesseract` command line tool (rus+eng). When it is not installed, ensure() fetches it
+once, without root: `apt-get download` from the system's own (signed) package sources, unpacked
+with `dpkg-deb -x` into ~/.local/share/ai-screen/tesseract (~25 MB, ~2 s). Debian/Ubuntu only.
 Russian is preferred, then English: the Russian engine reads Latin text as well.
 """
 
@@ -18,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 IS_WIN = sys.platform == "win32"
@@ -181,15 +184,128 @@ def _ocr_powershell(img, lang):
 
 # ---------------------------------------------------------------- tesseract (Linux)
 
+LOCAL_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
+                         "ai-screen", "tesseract")
+TESS_PACKAGES = ("tesseract-ocr", "tesseract-ocr-rus", "tesseract-ocr-eng", "tesseract-ocr-osd")
+RETRY_AFTER_S = 3600  # a failed fetch (offline, no apt) is not retried on every `see`
+MAX_PACKAGES = 25
+
+
+def _local_tess():
+    """(argv0, env) of the user-local tesseract, or None."""
+    exe = os.path.join(LOCAL_DIR, "usr", "bin", "tesseract")
+    if not os.access(exe, os.X_OK):
+        return None
+    libs = [os.path.join(LOCAL_DIR, "usr", "lib", d) for d in os.listdir(os.path.join(LOCAL_DIR, "usr", "lib"))
+            if os.path.isdir(os.path.join(LOCAL_DIR, "usr", "lib", d))] \
+        if os.path.isdir(os.path.join(LOCAL_DIR, "usr", "lib")) else []
+    data = next((os.path.dirname(os.path.join(r, f)) for r, _, fs in os.walk(os.path.join(LOCAL_DIR, "usr", "share"))
+                 for f in fs if f == "eng.traineddata"), None)
+    env = dict(os.environ)
+    env["LD_LIBRARY_PATH"] = os.pathsep.join(libs + [env["LD_LIBRARY_PATH"]] if env.get("LD_LIBRARY_PATH") else libs)
+    if data:
+        env["TESSDATA_PREFIX"] = data
+    return exe, env
+
+
+def _tess():
+    exe = shutil.which("tesseract")
+    return (exe, None) if exe else _local_tess()
+
+
+def _installed(pkg):
+    r = subprocess.run(["dpkg-query", "-W", "-f=${Status}", pkg], capture_output=True, text=True)
+    return r.returncode == 0 and "install ok installed" in r.stdout
+
+
+def _missing_packages():
+    """tesseract and the libraries it needs that the system does not have yet (first-level alternatives)."""
+    todo, seen, out = list(TESS_PACKAGES), set(), []
+    while todo:
+        pkg = todo.pop(0)
+        if pkg in seen:
+            continue
+        seen.add(pkg)
+        if _installed(pkg):
+            continue
+        out.append(pkg)
+        if len(out) > MAX_PACKAGES:
+            raise OcrError("tesseract needs too many packages here; install it with apt instead")
+        r = subprocess.run(["apt-cache", "depends", "--no-recommends", "--no-suggests", "--no-conflicts",
+                            "--no-breaks", "--no-replaces", "--no-enhances", pkg], capture_output=True, text=True,
+                           env=dict(os.environ, LC_ALL="C"))  # "Зависит:" on a Russian system
+        group = []
+        for ln in r.stdout.splitlines()[1:] + ["  Depends: <end>"]:
+            ln = ln.strip()
+            alt = ln.startswith("|")
+            if ":" not in ln or not ln.lstrip("|").startswith(("Depends:", "PreDepends:")):
+                continue
+            name = ln.split(":", 1)[1].strip()
+            group.append(name)
+            if alt:
+                continue
+            real = [n for n in group if not n.startswith("<") and n != "<end>"]
+            group = []
+            if real and not any(_installed(n) for n in real):
+                todo.append(real[0])
+    return out
+
+
+def ensure(log=None):
+    """Make an OCR engine available if it can be done without root. Returns available()."""
+    if available() or IS_WIN or not (shutil.which("apt-get") and shutil.which("dpkg-deb")):
+        return available()
+    parent = os.path.dirname(LOCAL_DIR)
+    os.makedirs(parent, mode=0o700, exist_ok=True)
+    mark = os.path.join(parent, "tesseract.failed")
+    try:
+        if time.time() - os.path.getmtime(mark) < RETRY_AFTER_S:
+            return None
+    except OSError:
+        pass
+    work = tempfile.mkdtemp(prefix="tesseract-", dir=parent)
+    try:
+        pkgs = _missing_packages()
+        debs = os.path.join(work, "debs")
+        os.mkdir(debs)
+        r = subprocess.run(["apt-get", "download"] + pkgs, cwd=debs, capture_output=True, text=True, timeout=180)
+        if r.returncode != 0:
+            raise OcrError("apt-get download failed: " + r.stderr.strip()[-300:])
+        root = os.path.join(work, "root")
+        for f in sorted(os.listdir(debs)):
+            subprocess.run(["dpkg-deb", "-x", os.path.join(debs, f), root], check=True, capture_output=True)
+        shutil.rmtree(debs)
+        if os.path.exists(LOCAL_DIR):
+            shutil.rmtree(LOCAL_DIR)
+        os.rename(root, LOCAL_DIR)
+        t = _local_tess()
+        ok = t and subprocess.run([t[0], "--list-langs"], env=t[1], capture_output=True, timeout=20).returncode == 0
+        if not ok:
+            shutil.rmtree(LOCAL_DIR, ignore_errors=True)
+            raise OcrError("the fetched tesseract does not start (a library is missing)")
+        if log:
+            log(f"ocr: fetched tesseract into {LOCAL_DIR} ({', '.join(pkgs)})")
+        return available()
+    except (OSError, subprocess.SubprocessError, OcrError) as e:
+        with open(mark, "w") as f:
+            f.write(str(e))
+        if log:
+            log(f"ocr: could not fetch tesseract: {e}")
+        return None
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def _ocr_tesseract(img, lang):
     fd, path = tempfile.mkstemp(prefix="sc-ocr-", suffix=".png")
     os.close(fd)
     try:
         img.convert("RGB").save(path, compress_level=1)
         langs = lang or "rus+eng"
-        r = subprocess.run(["tesseract", path, "stdout", "-l", langs, "tsv"], capture_output=True, timeout=60)
+        exe, env = _tess() or ("tesseract", None)
+        r = subprocess.run([exe, path, "stdout", "-l", langs, "tsv"], capture_output=True, timeout=60, env=env)
         if r.returncode != 0:  # the Russian pack may be missing: retry with whatever is installed
-            r = subprocess.run(["tesseract", path, "stdout", "tsv"], capture_output=True, timeout=60)
+            r = subprocess.run([exe, path, "stdout", "tsv"], capture_output=True, timeout=60, env=env)
         if r.returncode != 0:
             raise OcrError("tesseract failed: " + r.stderr.decode("utf-8", "replace").strip()[:200])
         return _parse_tsv(r.stdout.decode("utf-8", "replace"))
@@ -223,7 +339,7 @@ def available():
         if _winrt_mods():
             return "winrt"
         return "powershell" if _powershell() else None
-    return "tesseract" if shutil.which("tesseract") else None
+    return "tesseract" if _tess() else None
 
 
 def _flatten(lines, k):

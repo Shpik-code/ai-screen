@@ -15,6 +15,7 @@ BUTTON_RU = {"left": "левой", "middle": "средней", "right": "пра�
 BUTTON_EN = {"left": "Left", "middle": "Middle", "right": "Right"}
 PRESS_PAUSE = 0.05  # a beat on the target before pressing, so the user sees where
 MAX_WAIT_MS = 30000
+TAB_SWITCH_WAIT_S = 2.0  # for the window title to follow the switched tab
 
 
 def after_action(c, args):
@@ -108,7 +109,13 @@ def plan_select(c, args):
                 raise Fail(f"no monitor {args.arg}; have: " + ", ".join(m["name"] for m in mons))
         t = {"kind": "monitor", "name": m["name"]}
     elif what == "window":
-        t = core.window_target(c, _find_window(c, args.arg))
+        wid, tab = _find_window(c, args.arg)
+        t = core.window_target(c, wid)
+        if tab:
+            tgt = core.resolve_target(core.probe_ctx(c, t))
+            return Plan(f"Выбрать цель для управления: {core.target_name(tgt)} — и переключить в нём вкладку "
+                        f"на «{tab}».", lambda: _select_tab(c, t, args.arg), select=True,
+                        label=f"select window {args.arg}", target=t)
     elif what == "region":
         try:
             rx, ry, rw, rh = (int(v) for v in (args.arg or "").split(","))
@@ -131,7 +138,7 @@ def _find_window(c, arg):
             wid = c.be.find_client(wid)
         if not wid:
             raise Fail(f"no window {arg}")
-        return wid
+        return wid, None
     rx = core.safe_regex(arg)
     matches = []
     for w in clients:
@@ -139,13 +146,60 @@ def _find_window(c, arg):
         if rx.search(d["title"] + " " + d["class"]):
             matches.append(w)
     if not matches:
-        raise Fail(f"no window matches /{arg}/")
+        hit = _find_tab(c, clients, rx)
+        if hit:
+            return hit
+        raise Fail(f"no window or browser tab matches /{arg}/")
     if len(matches) > 1:
         print(f"note: {len(matches)} windows match, took the topmost; pass the 0x id to be exact", file=sys.stderr)
-    return matches[0]
+    return matches[0], None
 
 
-def set_target(c, t):
+def _browser_tabs(c, wid):
+    import sc_perceive
+    import sc_setup
+    mod = sc_perceive.backend()
+    if not (mod and hasattr(mod, "tabs") and sc_setup.is_browser(c.be.describe(wid))):
+        return []
+    try:
+        return mod.tabs(wid)
+    except Exception:
+        return []
+
+
+def _find_tab(c, clients, rx):
+    """A browser window whose background tab matches: its title shows only the active tab, so a page the user
+    left in another tab is otherwise not found by name. (wid, tab name) or None."""
+    for w in clients:
+        for tab in _browser_tabs(c, w):
+            if rx.search(tab["name"]):
+                return w, tab["name"]
+    return None
+
+
+def _select_tab(c, t, arg):
+    import sc_perceive
+    set_target(c, t, quiet=True)
+    rx = core.safe_regex(arg)
+    tabs = _browser_tabs(c, t["id"])
+    i = next((i for i, tab in enumerate(tabs) if rx.search(tab["name"])), None)
+    if i is None:
+        raise Fail(f"the tab matching /{arg}/ is gone; `select window 0x{t['id']:x}` and `see`")
+    if tabs[i]["selected"]:
+        print(f"tab «{tabs[i]['name']}» is already in front")
+        return
+    if not sc_perceive.backend().switch_tab(t["id"], i):
+        raise Fail(f"the browser refused to switch to tab «{tabs[i]['name']}»; click it: "
+                   f"`click --text '{tabs[i]['name'][:30]}' --role tab`")
+    deadline = time.time() + TAB_SWITCH_WAIT_S
+    while time.time() < deadline and tabs[i]["name"][:20] not in c.be.describe(t["id"])["title"]:
+        time.sleep(0.1)
+    set_target(c, t)  # again: the stored title follows the tab now in front
+    core.log(f"switched tab to «{tabs[i]['name']}»")
+    print(f"switched to tab «{tabs[i]['name']}»")
+
+
+def set_target(c, t, quiet=False):
     if t["kind"] == "window":
         if t.get("pid") is None:
             t = core.window_target(c, t["id"])
@@ -155,6 +209,8 @@ def set_target(c, t):
     c.save()
     tgt = core.resolve_target(c)
     core.log(f"select {json.dumps(t, ensure_ascii=False)}")
+    if quiet:
+        return
     print(f"selected {t['kind']}: " + (f"0x{t['id']:x} \"{t['title']}\" " if t["kind"] == "window" else "")
           + f"{tgt['w']}x{tgt['h']} @{tgt['x']},{tgt['y']}")
 

@@ -16,6 +16,7 @@ from sc_i18n import T
 from sc_common import Denied, Fail
 
 REQUEST_FILE, ANSWER_FILE, APP_ALIVE = core.REQUEST_FILE, core.ANSWER_FILE, core.APP_ALIVE
+APP_RACE_S = 5  # an app gone this soon after the question was closing by itself, not closed by the user
 
 
 def hotkey_text(cfg):
@@ -41,6 +42,13 @@ class asking:
             os.remove(self.path)
         except OSError:
             pass
+
+
+def auto_approves(c):
+    """Will an action on the current target pass without a question (a live grant covers it)?"""
+    grant = c.st.get("grant") or {}
+    return (c.cfg["confirm"] in ("session", "window") and grant.get("until", 0) > time.time()
+            and not core.is_paused() and core.grant_covers(c, grant, c.st.get("target")))
 
 
 def gate(c, plans, allow_paused=False):
@@ -197,6 +205,7 @@ def ask_in_app(c, plans, body, target, rect):
                 return None, "app did not start"
             time.sleep(0.2)
         deadline = req["created"] + req["timeout"]
+        respawned = False
         while time.time() < deadline:
             try:
                 with open(ANSWER_FILE, encoding="utf-8") as f:
@@ -207,6 +216,14 @@ def ask_in_app(c, plans, body, target, rect):
             except (OSError, ValueError):
                 pass
             if not app_alive():
+                if not respawned and time.time() - req["created"] < APP_RACE_S:
+                    # it was closing on its own (the agent's last session ended) just as we asked
+                    respawned = True
+                    spawn_app()
+                    t1 = time.time()
+                    while not app_alive() and time.time() - t1 < 12:
+                        time.sleep(0.2)
+                    continue
                 clear()
                 return False, "ai-screen app closed"
             if core.is_paused() and not any(p.label in ("resume", "ui") for p in plans):

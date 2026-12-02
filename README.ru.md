@@ -71,7 +71,9 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1     # Windows
 ./install.sh                                               # Linux
 ```
 
-На Linux он может попросить `sudo apt install python3-pil python3-xlib python3-tk python3-gi gir1.2-atspi-2.0`.
+На Linux Pillow и python-xlib докачиваются с PyPI (с проверкой sha256, в папку скилла `pydeps`), а tesseract —
+из подписанных apt-репозиториев вашей системы; всё без root и при первой нужде. Без сети может попросить
+`sudo apt install python3-pil python3-xlib python3-tk python3-gi gir1.2-atspi-2.0`.
 
 **Как MCP-сервер**: с [uv](https://docs.astral.sh/uv/) больше ничего ставить не нужно.
 
@@ -152,8 +154,9 @@ screenctl done                          # рамка убрана, доступ 
 
 ## Настройки
 
-`config.json` лежит в папке скилла (после установки через pip — в `%APPDATA%\ai-screen\` или
-`~/.config/ai-screen/`). Основное можно поменять в настройках приложения.
+Настройки лежат в `~/.config/ai-screen/config.json` (в Windows — `%APPDATA%\ai-screen\`); если в папке
+скилла есть свой `config.json`, главный он. Значения по умолчанию — `config.example.json`. Ваших настроек
+нет в git, поэтому `git pull` с ними не конфликтует. Основное можно поменять в настройках приложения.
 
 | ключ | что делает |
 |---|---|

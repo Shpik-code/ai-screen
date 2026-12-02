@@ -15,6 +15,10 @@ ROLE_ALIASES = {"hyperlink": "link", "radio": "radiobutton", "textbox": "edit", 
                 "field": "edit", "tab": "tabitem", "item": "listitem", "menu": "menuitem", "check": "checkbox",
                 "dropdown": "combobox", "select": "combobox"}
 
+OCCLUDERS = ("button", "link", "menuitem", "tabitem", "checkbox", "radiobutton", "combobox", "edit", "slider",
+             "spinner")  # controls a click would press instead of the target under them
+CLICK_GRID = 12  # candidate columns across a covered element
+
 TIER_EXACT, TIER_PREFIX, TIER_WORD, TIER_CONTAINS = 100, 80, 60, 40
 VALUE_FACTOR, AID_FACTOR = 0.5, 0.4  # a hit on the value / automation id ranks below a hit on the name
 BONUS_INTERACTIVE, PENALTY_DISABLED = 8, 15
@@ -147,9 +151,51 @@ def format_line(i, el, to_shot):
     return " ".join(parts)
 
 
+def _inside(p, r):
+    return r["x"] <= p[0] < r["x"] + r["w"] and r["y"] <= p[1] < r["y"] + r["h"]
+
+
+def _contains(outer, inner):
+    return (outer["x"] <= inner["x"] and outer["y"] <= inner["y"]
+            and outer["x"] + outer["w"] >= inner["x"] + inner["w"] and outer["y"] + outer["h"] >= inner["y"] + inner["h"])
+
+
+def covers(el, elements):
+    """Other controls lying over the element: a tab-strip scroll arrow over a half-hidden tab, the tab's
+    own close button. A click there would press them, so click_point steers around them. Elements that
+    contain the target are its ancestors (or Chromium's duplicate of it), not covers."""
+    out = []
+    for o in elements:
+        if o is el or not any(_role_ok(o.get("role", ""), r) for r in OCCLUDERS) or _contains(o, el):
+            continue
+        if (o["x"] < el["x"] + el["w"] and el["x"] < o["x"] + o["w"]
+                and o["y"] < el["y"] + el["h"] and el["y"] < o["y"] + o["h"]):
+            out.append({k: o[k] for k in ("x", "y", "w", "h")})
+    return out
+
+
+def click_point(el, rect):
+    """A point on the part of the element a click really reaches: inside rect (a menu or row that runs
+    past the window edge) and off the controls in el["covers"]; of those, the one nearest the centre."""
+    x0, y0 = max(el["x"], rect["x"]), max(el["y"], rect["y"])
+    x1, y1 = min(el["x"] + el["w"], rect["x"] + rect["w"]), min(el["y"] + el["h"], rect["y"] + rect["h"])
+    if x1 - x0 < 2 or y1 - y0 < 2:
+        return center(el)
+    mid = ((x0 + x1) / 2, (y0 + y1) / 2)
+    cov = el.get("covers") or ()
+    if not any(_inside(mid, r) for r in cov):
+        return mid
+    pts = [(x0 + (x1 - x0) * (i + .5) / CLICK_GRID, y0 + (y1 - y0) * (j + .5) / 3)
+           for i in range(CLICK_GRID) for j in range(3)]
+    free = [p for p in pts if not any(_inside(p, r) for r in cov)]
+    if not free:
+        return mid
+    return min(free, key=lambda p: (p[0] - mid[0]) ** 2 + (p[1] - mid[1]) ** 2)
+
+
 def visible_in(el, rect):
-    """Is the element's centre inside rect (x, y, w, h in the same px as the element)?"""
-    cx, cy = center(el)
+    """Is (the visible part of) the element inside rect (x, y, w, h in the same px as the element)?"""
+    cx, cy = click_point(el, rect)
     return rect["x"] <= cx < rect["x"] + rect["w"] and rect["y"] <= cy < rect["y"] + rect["h"]
 
 

@@ -60,13 +60,53 @@ APP_TITLES = ("ai-screen", "AI agent asks for a screen action", "ИИ-агент
 # combos that leave the target or reach the shell: never sent by the agent
 MAX_GLIDE_S = 2.0
 DENIED_COMBOS = [{"alt_l", "tab"}, {"alt_l", "f4"}, {"alt_l", "escape"}, {"control_l", "escape"},
-                 {"control_l", "shift_l", "escape"}, {"control_l", "alt_l", "delete"}]
+                 {"control_l", "shift_l", "escape"}, {"control_l", "alt_l", "delete"},
+                 {"control_l", "alt_l", "backspace"},  # X "terminate": kills the whole session
+                 {"control_l", "alt_l", "escape"},     # xkill / restart the desktop shell
+                 {"control_l", "alt_l", "t"},          # opens a terminal outside the target
+                 {"control_l", "alt_l", "l"},          # locks the screen
+                 {"alt_l", "f1"}, {"alt_l", "f2"},     # main menu / "run a command" dialog
+                 {"alt_l", "space"}, {"alt_l", "f7"}, {"alt_l", "f8"},  # window menu, move, resize
+                 {"control_l", "alt_l", "left"}, {"control_l", "alt_l", "right"},  # other workspace
+                 {"control_l", "alt_l", "up"}, {"control_l", "alt_l", "down"}]
+DENIED_COMBOS += [{"control_l", "alt_l", f"f{i}"} for i in range(1, 13)]  # switch to a text console
+# system keys of keyboards/laptops: power, sleep, log off, terminal, … never sent by the agent
+DENIED_KEY_PREFIXES = ("xf86", "super", "hyper", "win")
 
 
 # ---------------------------------------------------------------- config / state / log
 
 def makedirs(path):
     os.makedirs(path, mode=0o700, exist_ok=True)
+    if not IS_WIN:
+        try:  # an existing folder from an older version may be readable by other users of the machine
+            if os.stat(path).st_mode & 0o077:
+                os.chmod(path, 0o700)
+        except OSError:
+            pass
+
+
+def harden_state_dir():
+    """Screenshots and the log are the user's screen: only the user may read them (Linux/macOS).
+
+    Windows keeps %LOCALAPPDATA% per user already. Older versions created the folder 0775
+    and the files 0664; fix that once, and make everything new 0600 via the umask.
+    """
+    if IS_WIN:
+        return
+    os.umask(0o077)
+    for d in (STATE_DIR, SHOT_DIR, ASKING_DIR):
+        try:
+            if not os.path.isdir(d):
+                continue
+            if os.stat(d).st_mode & 0o077:
+                os.chmod(d, 0o700)
+            for name in os.listdir(d):  # the files too, even if the folder was fixed earlier
+                p = os.path.join(d, name)
+                if os.path.isfile(p) and not os.path.islink(p) and os.stat(p).st_mode & 0o077:
+                    os.chmod(p, 0o600)
+        except OSError:
+            pass
 
 
 def load_config():
@@ -195,8 +235,10 @@ def get_backend():
         import sc_win
         return sc_win.Backend()
     if sys.platform.startswith(("linux", "freebsd", "openbsd")):
-        if not os.environ.get("DISPLAY"):
-            raise Fail("no X11 DISPLAY (Wayland-only sessions are not supported)")
+        if not os.environ.get("DISPLAY") or os.environ.get("XDG_SESSION_TYPE") == "wayland":
+            # under Wayland, X11 sees only XWayland apps: shots of native windows are black, input misses them
+            raise Fail("this is a Wayland session: ai-screen needs X11. Tell the user: log out, pick "
+                       "«Ubuntu on Xorg» / «GNOME on Xorg» / «Plasma (X11)» with the gear on the login screen, log in")
         try:
             import sc_x11
         except ImportError as e:
@@ -638,8 +680,13 @@ def split_combo(combo):
 
 def check_combo_allowed(names):
     low = {n.lower() for n in names}
-    if low & {"super_l", "super_r", "super", "win"}:
+    # right-hand modifiers count as the left ones: ctrl_r+alt_r+backspace is the same combo
+    low = {n.replace("_r", "_l") if n in ("control_r", "alt_r", "shift_r") else n for n in low}
+    bad_key = next((n for n in low if n.startswith(DENIED_KEY_PREFIXES)), None)
+    if bad_key and bad_key.startswith(("super", "win", "hyper")):
         raise Fail("the Win key is not allowed: it opens the system shell outside the target")
+    if bad_key:
+        raise Fail(f"{bad_key} is a system key (power, sleep, log off, launch …): not allowed")
     for bad in DENIED_COMBOS:
         if bad <= low:
             raise Fail(f"{'+'.join(sorted(low))} is not allowed: it leaves or closes the target, "

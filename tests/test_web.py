@@ -37,6 +37,17 @@ class UrlTest(unittest.TestCase):
                 sc_web.normalize_url(bad)
 
 
+class AddressCheckTest(unittest.TestCase):
+    """goto opens a page only when the address bar holds what was typed (2026-12-02: a stray 404)."""
+
+    def test_same_address_in_the_forms_browsers_show(self):
+        same = sc_web._same_address
+        self.assertTrue(same("127.0.0.1:18765/chat2.html", "http://127.0.0.1:18765/chat2.html"))
+        self.assertTrue(same("ru.wikipedia.org/wiki/Кот", "https://ru.wikipedia.org/wiki/%D0%9A%D0%BE%D1%82"))
+        self.assertFalse(same("http://127.0.0.1:18765/chat2.ht", "http://127.0.0.1:18765/chat2.html"))
+        self.assertFalse(same("", "https://example.com"))
+
+
 class PageTest(TextCase):
     def test_page_lists_offscreen_text_and_skips_toolbar(self):
         self.tree([BAR, el("Назад", x=110, y=80, w=30, h=30), DOC, el("Корзина", role="text", y=200)],

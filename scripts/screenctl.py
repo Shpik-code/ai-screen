@@ -29,6 +29,9 @@ for _s in (sys.stdout, sys.stderr):
         pass
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+if sys.platform.startswith("linux"):  # Pillow / python-xlib: fetched without root on a bare machine
+    import sc_deps  # noqa: E402
+    sc_deps.ensure()
 
 # the names below are the module's public face: sc_ui, sc_app and sc_overlay use them as `core.X`
 from sc_common import Denied, Fail  # noqa: E402,F401
@@ -103,14 +106,27 @@ def parse_batch(text, parser):
     return out
 
 
+# A shot right after typing/clicking caught the page before it redrew: the agent then "fixed" text that
+# was already right. Inside a batch, a look that follows an action waits for the screen to settle first.
+BATCH_ACTIONS = {"click", "move", "drag", "scroll", "type", "key", "mark", "activate", "goto", "reveal"}
+BATCH_LOOKS = {"shot", "zoom"}
+BATCH_SETTLE_MS = 1500
+
+
 def cmd_batch(c, args, parser):
     steps = parse_batch(read_stdin(), parser)
     plans = [PLANNERS[s.cmd](c, prepare_args(s)) for s in steps]
     gate(c, plans)
     try:
         touch_active(c)
-        for i, p in enumerate(plans, 1):
+        dirty = False
+        for i, (s, p) in enumerate(zip(steps, plans), 1):
             try:
+                if dirty and s.cmd in BATCH_LOOKS:
+                    import sc_images
+                    waited, settled = sc_images.wait_stable(c, resolve_target(c), BATCH_SETTLE_MS)
+                    print(f"waited {waited} ms for the screen to settle" + ("" if settled else " (still changing)"))
+                dirty = s.cmd in BATCH_ACTIONS or (dirty and s.cmd not in BATCH_LOOKS)
                 p.run()
             except Fail as e:
                 raise type(e)(f"batch stopped at step {i}/{len(plans)} ({p.label}): {e}")
@@ -176,11 +192,27 @@ def cmd_doctor(args):
     import sc_i18n
     print(f"language of dialogs and the app: {sc_i18n.current()} (setting: {cfg['language']})")
     print(f"state: {_core.STATE_DIR}")
-    print(f"pillow: {'ok' if importlib.util.find_spec('PIL') else 'MISSING — pip install --user pillow'}")
+    for mod, proj in (("PIL", "pillow"), ("Xlib", "python-xlib")) if not _core.IS_WIN else (("PIL", "pillow"),):
+        spec = importlib.util.find_spec(mod)
+        where = " (fetched into pydeps)" if spec and "pydeps" in (spec.origin or "") else ""
+        print(f"{proj}: {'ok' + where if spec else 'MISSING — pip install --user ' + proj}")
     import sc_confirm
     print(f"dialog: {sc_confirm.available() or 'NONE — every action will be refused'}")
-    print(f"app window: {'pywebview' if importlib.util.find_spec('webview') else 'browser fallback'}"
-          + (" (running)" if app_alive() else ""))
+    import sc_ocr
+    import sc_perceive
+    import sc_setup
+    a11y = "UI Automation" if _core.IS_WIN else "AT-SPI"
+    print(f"text reading: {a11y} {'ok' if sc_perceive.backend() else 'MISSING'}, OCR "
+          + (sc_ocr.available() or "missing (fetched on first need, or now with `screenctl setup`)"))
+    need = sc_setup.missing()
+    if need:
+        print("browser page text: OFF for " + " and ".join({"desktop": "Firefox", "chromium": "Chrome/Yandex"}[n]
+                                                          for n in need)
+              + " — image-only (slow); `screenctl setup` asks the user to switch it on")
+    import sc_app
+    kind = ("pywebview" if _core.IS_WIN else "GTK + WebKit") if sc_app.available() else \
+        "NOT AVAILABLE — requests use the plain dialog"
+    print(f"app window: {kind}" + (" (running)" if app_alive() else ""))
     st = load_state()
     print(f"paused: {'YES — the user stopped the agent; `resume` asks to lift it' if is_paused(st) else 'no'}")
     g = st.get("grant") or {}
@@ -235,6 +267,9 @@ def build_parser():
             sp.add_argument("--no-activate", action="store_true", help="do not raise the target window first")
 
     sub.add_parser("doctor", help="check dependencies, backend, pause/grant/overlay state (no confirmation)")
+    sp = sub.add_parser("setup", help="make windows readable as text: fetch OCR, ask the user to switch on "
+                                      "browser page text (Firefox/Chrome/Yandex)")
+    sp.add_argument("--off", action="store_true", help="switch browser page text off again")
     sp = sub.add_parser("windows", help="list windows and monitors")
     sp.add_argument("filter", nargs="?", help="regex on title/process")
     sp.add_argument("--all", action="store_true", help="include panels and other skip-taskbar windows")
@@ -408,10 +443,14 @@ def run_gated(c, args):
 
 
 def main():
+    _core.harden_state_dir()  # before anything is written: screenshots and the log are private
     parser = build_parser()
     args = parser.parse_args()
     if args.cmd == "doctor":
         return cmd_doctor(args)
+    if args.cmd == "setup":  # changes nothing without the user's own yes in its dialog
+        import sc_setup
+        return sc_setup.run_setup(args.off)
     try:
         if args.cmd == "_overlay":
             import sc_overlay
@@ -423,7 +462,7 @@ def main():
             return cmd_pointer(c, args)
         if args.cmd == "batch":
             return cmd_batch(c, args, parser)
-        if args.cmd == "_app":  # the desktop/menu launcher: the user started it by hand
+        if args.cmd == "_app":  # the menu launcher (the user's to close) or an agent's request (--agent)
             import sc_app
             return sc_app.run(_core, agent=args.agent)
         if args.cmd == "done":

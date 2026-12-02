@@ -14,12 +14,12 @@ while [ $# -gt 0 ]; do
 done
 
 if [ "$(cd "$src" && pwd -P)" != "$(mkdir -p "$dest" && cd "$dest" && pwd -P)" ]; then
-  # keep the user's config.json if this is an upgrade
+  # config.json holds the user's own settings (the app writes it): never shipped, kept on upgrade
   keep=""
   [ -f "$dest/config.json" ] && keep=$(cat "$dest/config.json")
   rm -rf "$dest/scripts"
   rm -rf "$dest/assets"
-  cp -R "$src/SKILL.md" "$src/README.md" "$src/README.ru.md" "$src/LICENSE" "$src/config.json" "$src/scripts" "$src/assets" "$src/install.sh" "$dest/"
+  cp -R "$src/SKILL.md" "$src/README.md" "$src/README.ru.md" "$src/LICENSE" "$src/config.example.json" "$src/scripts" "$src/assets" "$src/install.sh" "$dest/"
   [ -f "$src/install.ps1" ] && cp "$src/install.ps1" "$dest/"
   [ -n "$keep" ] && printf '%s\n' "$keep" > "$dest/config.json"
   find "$dest" -name __pycache__ -type d -exec rm -rf {} + 2>/dev/null || true
@@ -29,13 +29,11 @@ else
 fi
 chmod +x "$dest/scripts/screenctl" "$dest/scripts/screenctl.py" "$dest/scripts/pack.py" "$dest/scripts/mcp_server.py" 2>/dev/null || true
 
-missing=""
-python3 -c 'import PIL' 2>/dev/null || missing="$missing python3-pil"
-python3 -c 'import Xlib' 2>/dev/null || missing="$missing python3-xlib"
-if [ -n "$missing" ]; then
+# Pillow / python-xlib: the system's packages if present, otherwise fetched from PyPI into pydeps (no root)
+if ! python3 -c "import sys; sys.path.insert(0, '$dest/scripts'); import sc_deps; sys.exit(1 if sc_deps.ensure() else 0)"; then
   echo
-  echo "Missing Python modules. Install them, then run: $dest/scripts/screenctl doctor"
-  echo "  sudo apt install$missing python3-tk"
+  echo "Could not get the Python modules. Install them, then run: $dest/scripts/screenctl doctor"
+  echo "  sudo apt install python3-pil python3-xlib python3-tk"
   echo "  (or: python3 -m pip install --user pillow python-xlib)"
   exit 1
 fi

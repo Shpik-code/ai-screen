@@ -30,8 +30,20 @@ COOKIE = "aiscreen"
 NONCE_TTL = 120
 
 
+def _serialized(fn):
+    """One display connection, many request threads: python-xlib is not thread-safe, so the calls
+    that reach the window system take turns. Stop, answers, log and settings never wait here."""
+    def wrapper(self, *a, **k):
+        with self.be_lock:
+            return fn(self, *a, **k)
+    wrapper.__name__ = fn.__name__
+    return wrapper
+
+
 class Panel:
     def __init__(self, port):
+        import threading
+        self.be_lock = threading.RLock()
         self.be = core.get_backend()
         self.token = secrets.token_urlsafe(32)   # the session cookie: never in a URL
         self.nonce = secrets.token_urlsafe(24)   # the login link: works once, for NONCE_TTL seconds
@@ -49,6 +61,7 @@ class Panel:
         return core.Ctx(self.be, core.load_state(), core.load_config())
 
     # ---- data
+    @_serialized
     def state(self):
         c = self.ctx()
         raw = c.st.get("target") or {"kind": "screen"}
@@ -68,8 +81,34 @@ class Panel:
                 "monitors": self.be.monitors(), "can_flash": self.be.name == "x11",
                 "hotkey": __import__("sc_overlay").hotkey_label(c.cfg.get("stop_hotkey", "ctrl+alt+q")),
                 "framed": c.st.get("active_until", 0) > time.time(),
-                "last_shot": (c.st.get("last_shot") or {}).get("time")}
+                "last_shot": (c.st.get("last_shot") or {}).get("time"),
+                "access": self._access(c, grant), "activity": self._activity()}
 
+    def _access(self, c, grant):
+        """What the agent may use right now, for the "now" strip: scope, its name, seconds left."""
+        left = int(grant.get("until", 0) - time.time())
+        if left <= 0 or core.is_paused(c.st):
+            return {"open": False}
+        scope = grant.get("scope") or grant.get("target") or {}
+        try:
+            name = core.target_name(core.resolve_target(core.probe_ctx(c, scope)))
+        except Fail:
+            name = None
+        return {"open": True, "kind": scope.get("kind"), "name": name, "left": left}
+
+    def _activity(self):
+        """The agent's last own step (not the panel's), and how long ago."""
+        for row in self.log_lines(40):
+            if row["kind"] in ("panel",):
+                continue
+            try:
+                ts = time.mktime(time.strptime(f"{row['date']} {row['time']}", "%Y-%m-%d %H:%M:%S"))
+            except ValueError:
+                continue
+            return {"text": row["text"], "kind": row["kind"], "ago": max(0, int(time.time() - ts))}
+        return None
+
+    @_serialized
     def windows(self):
         act = self.be.active()
         out = []
@@ -103,6 +142,7 @@ class Panel:
             return {"kind": "window", "id": wid, **self.be.describe(wid)}
         raise Fail("bad kind")
 
+    @_serialized
     def thumb(self, q):
         r = self.rect_of(q)
         side = max(80, min(int(q.get("w", 480)), 1600))
@@ -151,6 +191,7 @@ class Panel:
                 for n in names if n.endswith((".png", ".jpg"))]
 
     # ---- actions
+    @_serialized
     def select(self, body):
         kind = body.get("kind")
         if kind == "screen":
@@ -170,15 +211,19 @@ class Panel:
             core.touch_active(c, require_stop=False)  # show the frame on what the user just chose
 
     def pick(self):
-        wid = self.be.pick(60)
+        wid = core.get_backend().pick(60)  # its own display connection: waits up to a minute for the click
         c = self.ctx()
-        core.set_target(c, {"kind": "window", "id": wid})
+        with self.be_lock:
+            core.set_target(c, {"kind": "window", "id": wid})
         core.log(f"panel: target picked by click: {core.target_name(core.resolve_target(c))}")
         if not core.is_paused(c.st):
             core.touch_active(c, require_stop=False)
 
     def flash(self, body):
-        return bool(getattr(self.be, "flash", lambda *_: False)(self.rect_of(body)))
+        with self.be_lock:
+            rect = self.rect_of(body)
+        be = core.get_backend()  # its own connection: the flash holds the frame for a second
+        return bool(getattr(be, "flash", lambda *_: False)(rect))
 
     def pause(self, body):
         on = bool(body.get("paused"))

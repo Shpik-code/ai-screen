@@ -12,6 +12,7 @@ Elements come from UI Automation (Windows) / AT-SPI (Linux); when a window expos
 """
 
 import argparse
+import re
 import time
 
 import sc_core as core
@@ -51,7 +52,7 @@ def _hwnd_for(c, tgt):
 def _ocr_elements(c, tgt, args=None):
     import sc_images
     import sc_ocr
-    if not sc_ocr.available():
+    if not sc_ocr.ensure(core.log):  # fetched once without root where possible
         return []
     tgt = core.ensure_visible(c, tgt, args or argparse.Namespace(no_activate=False))
     img = sc_images.grab(c, tgt)
@@ -66,6 +67,16 @@ def _ocr_elements(c, tgt, args=None):
     return sp.ocr_elements(lines, tgt["x"], tgt["y"], k)
 
 
+BROWSER_TREE_RETRIES, BROWSER_TREE_PAUSE_S = 4, 0.35
+FRAME_ROLES = ("window", "pane", "titlebar", "document", "frame", "group")
+
+
+def _has_content(els, tgt):
+    title = sp.norm(tgt.get("title"))
+    return any(e.get("role") not in FRAME_ROLES or (e.get("name") and sp.norm(e.get("name")) != title)
+               for e in els)
+
+
 def read_elements(c, tgt, ocr="auto", offscreen=False, args=None):
     """(elements in screen px, source) — source is "uia"/"atspi", "ocr" or "none"."""
     mod = sp.backend()
@@ -73,6 +84,16 @@ def read_elements(c, tgt, ocr="auto", offscreen=False, args=None):
     if mod and ocr != "only":
         try:
             els = mod.elements(_hwnd_for(c, tgt), include_offscreen=offscreen)
+            if not els and tgt["kind"] == "window":
+                import sc_setup
+                # Firefox builds its tree only when first asked: the first answer is empty, ~0.5 s later full
+                for _ in range(BROWSER_TREE_RETRIES if sc_setup.is_browser(tgt) else 0):
+                    time.sleep(BROWSER_TREE_PAUSE_S)
+                    els = mod.elements(_hwnd_for(c, tgt), include_offscreen=offscreen)
+                    if els:
+                        break
+            if not _has_content(els, tgt):  # only the frame: a Chromium page without accessibility
+                els = []
             src = "uia" if core.IS_WIN else "atspi"
         except OSError as e:
             core.log(f"accessibility read failed: {e}")
@@ -92,6 +113,29 @@ def _one_line(el):
         if isinstance(out.get(k), str):
             out[k] = " ".join(out[k].split())
     return out
+
+
+def why_unreadable(c, tgt):
+    """Why a window gave no text, and what makes it readable: so the agent does not fall into slow,
+    shot-only work believing the window is a canvas, and can tell the user the one-time fix."""
+    import sc_ocr
+    import sc_setup
+    tips = []
+    if sp.backend() is None:
+        tips.append("accessibility (AT-SPI) is not available: sudo apt install python3-gi gir1.2-atspi-2.0"
+                    if not core.IS_WIN else "UI Automation is not available")
+    elif sc_setup.is_browser(tgt):
+        chromium = sc_setup.is_chromium(tgt)
+        need = sc_setup.missing()
+        if ("chromium" if chromium else "desktop") in need:
+            tips.append(sc_setup.report(sc_setup.offer_browser_text()))
+        elif chromium and not sc_setup.started_with_flag((c.st.get("target") or {}).get("pid")):
+            tips.append(f"this browser was started without {sc_setup.FLAG}: ask the user to close it completely "
+                        "and open it again from the menu (the menu launcher now adds the flag)")
+    if not sc_ocr.ensure(core.log):
+        tips.append("no OCR engine: " + ("install tesseract-ocr tesseract-ocr-rus with the package manager"
+                                         if not core.IS_WIN else "Windows OCR / PowerShell is unavailable"))
+    return tips
 
 
 def front(c, args):
@@ -152,6 +196,11 @@ def locate(c, tgt, query, role=None, nth=None, args=None):
     """The element matching `query` now, in screen px. Fail (with a hint) if none, several or scrolled away."""
     els, src = read_elements(c, tgt, ocr="never", args=args)
     ms = sp.match(els, query, role)
+    if not ms and els:  # the page reads as text: scrolled away is far likelier than painted, and cheaper to check
+        for h in sp.match(read_elements(c, tgt, ocr="never", offscreen=True, args=args)[0], query, role):
+            hint = sp.offscreen_hint(h, tgt)
+            if hint:
+                raise NotMet(f"«{query}» is not in view: {hint}. Scroll (`scroll down N --at X Y`) and retry")
     if not ms:
         ocr_els = _ocr_elements(c, tgt, args)
         ms = sp.match(ocr_els, query, None if role in (None, "text") else role) if ocr_els else []
@@ -179,6 +228,8 @@ def locate(c, tgt, query, role=None, nth=None, args=None):
         best = top[0]
     if not best.get("enabled", True):
         raise NotMet(f"«{best.get('name') or query}» is disabled right now")
+    if src != "ocr":
+        best["covers"] = sp.covers(best, els)
     return best
 
 
@@ -204,8 +255,19 @@ def plan_see(c, args):
         last = c.st["last_shot"]
         print(f"{core.target_name(t)}: {len(els)} elements via {src}; "
               f"coordinates = shot px ({last['w']}x{last['h']}), pass them to click/move/highlight")
+        if not els and (rx or args.role):
+            print("no element matches the filter (the window itself is readable: `see` without it)")
+            return
         if not els:
-            print("nothing readable: the window draws graphics only (canvas/game) — use `shot`")
+            tips = why_unreadable(c, t)
+            if not tips:
+                print("nothing readable: the window draws graphics only (canvas/game) — use `shot`")
+                return
+            print("NO TEXT READING for this window, so --text/find/expect/wait --text cannot work here:")
+            for tip in tips:
+                print(f"  - {tip}")
+            print("tell the user this one-time fix; until then work from images, few rounds: "
+                  "action --shot, or a batch of actions ending in `shot --region X Y W H`")
             return
         for i, e in enumerate(els[:args.limit], 1):
             print(sp.format_line(i, e, to_shot))
@@ -351,10 +413,13 @@ def by_text(planner, what_en, what_ru):
             return planner(c, args)
         tgt = core.resolve_target(c)
         points = []
-        try:  # a cheap preview point for the permission dialog (no OCR: in a batch it may not be there yet)
-            ms = sp.match(read_elements(c, tgt, ocr="never", args=args)[0], q, args.role, args.nth)
-            if ms:
-                points = [tuple(round(v) for v in sp.center(ms[0]))]
+        import sc_gate
+        try:  # a preview point for the permission dialog (no OCR: in a batch it may not be there yet);
+            # under a live grant there is no dialog, and reading the page here would only cost time
+            if not sc_gate.auto_approves(c):
+                ms = sp.match(read_elements(c, tgt, ocr="never", args=args)[0], q, args.role, args.nth)
+                if ms:
+                    points = [tuple(round(v) for v in sp.center(ms[0]))]
         except (Fail, OSError):
             pass
 
@@ -370,7 +435,7 @@ def by_text(planner, what_en, what_ru):
                 t = core.resolve_target(c)
                 el = locate(c, t, q, args.role, args.nth, args)
             to_shot = ensure_coords(c, t)
-            x, y = to_shot(sp.center(el))
+            x, y = to_shot(sp.click_point(el, t))
             ns = _point_args(args, x, y)
             x0, y0 = to_shot((el["x"], el["y"]))
             x1, y1 = to_shot((el["x"] + el["w"], el["y"] + el["h"]))
@@ -416,7 +481,7 @@ def plan_type_into(type_planner, click_planner):
                     if role is None:
                         raise
             to_shot = ensure_coords(c, t)
-            x, y = to_shot(sp.center(el))
+            x, y = to_shot(sp.click_point(el, t))
             click = argparse.Namespace(cmd="click", x=x, y=y, button="left", count=1, duration=None, shot=False,
                                        wait=0, grid=False, no_activate=False, text_q=None)
             click_planner(c, click).run()

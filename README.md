@@ -64,7 +64,9 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1     # Windows
 ./install.sh                                               # Linux
 ```
 
-On Linux it may ask for `sudo apt install python3-pil python3-xlib python3-tk python3-gi gir1.2-atspi-2.0`.
+On Linux, Pillow and python-xlib are fetched from PyPI (sha256-checked, into the skill's `pydeps`) and
+tesseract from your system's signed apt repositories, all without root, on first need. Without network
+it may ask for `sudo apt install python3-pil python3-xlib python3-tk python3-gi gir1.2-atspi-2.0`.
 
 **As an MCP server**: with [uv](https://docs.astral.sh/uv/) nothing else needs installing.
 
@@ -145,8 +147,9 @@ More in [SECURITY.md](SECURITY.md).
 
 ## Settings
 
-`config.json` lives in the skill folder (or `%APPDATA%\ai-screen\` / `~/.config/ai-screen/` after a pip
-install). The app has a settings screen for the common ones.
+Settings live in `~/.config/ai-screen/config.json` (`%APPDATA%\ai-screen\` on Windows); a `config.json`
+in the skill folder, if there is one, wins. Defaults: `config.example.json`. Your settings are not in git,
+so `git pull` never conflicts with them. The app has a settings screen for the common ones.
 
 | key | what it does |
 |---|---|

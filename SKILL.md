@@ -54,6 +54,13 @@ Screenshot + looking at it is the slowest part. A window can almost always be re
 
 Verify results after meaningful steps (`expect`/`find`/`see`), not with a screenshot after every click.
 
+**Text reading sets itself up.** OCR (tesseract) is fetched without root on first need (~2 s). If a
+browser does not expose its page text, `see` asks the user once in a dialog "let the agent read page
+text in browsers?" (Firefox at once; Chrome/Yandex after one browser restart from the menu; the answer
+is remembered). Ahead of time or again: `screenctl setup`; off: `screenctl setup --off`. Tell the user
+when a restart is needed. If they declined, work from images with as few rounds as possible: a batch
+that ends in `shot --region …`; fix a field with ctrl+a + type, never blind End/BackSpace.
+
 ## Two modes: fast (default) and show-me (on request)
 
 **Fast: always, unless the user said otherwise.** Search and figure things out with code; on screen do
@@ -67,8 +74,9 @@ only the navigation, the necessary clicks and the result:
   find the right page among many: then `goto` it. Private pages (account, cart) only via `page`/`see`
   in the user's window.
 - Browser and site shortcuts (Ctrl+L, Ctrl+F, Tab, Escape, Ctrl+A, Enter) are fine when they speed things up.
-- Scrolling to a found place is automatic: `reveal --text '…'`; `click/highlight/mark --text` scroll with
-  the wheel themselves when the element is below the screen.
+- Scrolling to a found place is automatic: `reveal --text '…'`; `click/highlight/mark --text` scroll
+  there themselves: below the screen, in a side panel (chat list), or screens away in a long history.
+  Do not spend turns scrolling by hand; to find it first: `see --all --filter …`.
 - **Show the result on screen**: `mark --text '…'` (select it, as with the mouse) and/or
   `highlight --text '…' --say 'here it is' --point`, and answer in chat with a quote.
 - Files on disk / in the project (when the task is about them) may be searched as files, then shown on screen.
@@ -87,6 +95,9 @@ Coordinates are screenshot pixels of the target (after `see`/`find` they work; a
 - Target (one question): `select window <title/process regex | 0xID>` · `select pick` (the user clicks
   the window) · `select monitor [name]` · `select screen`. Access to a screen/monitor includes its windows:
   `select window …` afterwards asks nothing. If you know the window, ask only for that window.
+  A page in a **browser tab** (the title shows only the active tab): `select window 'tab name'` finds
+  the window and switches to that tab, even one scrolled out of the strip. Do not guess tab numbers
+  with keys (Firefox on Linux uses Alt+N, Chrome Ctrl+N).
   `windows [regex]`: window list (under a one-window grant only that window and its dialogs).
 - Read: `see` (window elements) · `find 'text' [--role R]` (where it is; absent: exit 4 and a hint
   "below by ~N px") · `page [--grep RE]` (the whole browser page, below the fold too) · `url`.
@@ -123,7 +134,7 @@ one `batch`: `reveal --text 'X'`, `mark --text 'X'`, `highlight --text 'X' --say
 answer in chat with a quote → `done`. `page`/`see` empty (PDF as an image, canvas): `shot`/`zoom`.
 
 **"I saw X somewhere"**: `select screen` (one question) → `windows` → `select window …` → `find 'X'`;
-in a browser: `see --role tabitem` and `click --text` on likely tabs → `find`.
+in a browser: `see --role tabitem`, then `select window 'tab name'` → `find`.
 
 **"Check the portal"**: `see` → a `batch` of the scenario's steps with `expect` after every transition →
 exit 4 → read the output → an error on the page: `highlight --text '…'` + a description → go on. Finally

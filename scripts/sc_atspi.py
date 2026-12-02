@@ -76,6 +76,37 @@ def _states(a, acc):
         return {}
 
 
+# Firefox (and Chromium for some nodes) keeps the text of a <div>/<p>/<li> in the element's Text
+# interface, not in its name: without this, chat messages and custom menus were invisible to `see`.
+OWN_TEXT_ROLES = {"section", "paragraph", "label", "static", "heading", "list item", "table cell", "menu item",
+                  "push button", "link", "block quote", "article", "caption", "generic", "description value",
+                  "landmark"}
+EMBEDDED = "\ufffc"  # a child element's place inside the parent's text: the child is read on its own
+OWN_TEXT_MAX = 300
+
+
+def _own_text(a, acc):
+    try:
+        txt = acc.get_text_iface() if hasattr(acc, "get_text_iface") else None
+        if txt is None:
+            return ""
+        # Firefox answers "" when asked for more characters than there are: ask for the exact count
+        n = min(a.Text.get_character_count(txt), OWN_TEXT_MAX)
+        raw = a.Text.get_text(txt, 0, n) if n > 0 else ""
+    except Exception:
+        return ""
+    text = " ".join((raw or "").replace(EMBEDDED, " ").split())
+    if text:  # Chromium gives a <div> the text of its <span> too: the child reports it, not both
+        try:
+            for i in range(min(acc.get_child_count(), 10)):
+                ch = acc.get_child_at_index(i)
+                if ch is not None and " ".join((ch.get_name() or "").split()) == text:
+                    return ""
+        except Exception:
+            pass
+    return text
+
+
 def _read(a, acc):
     try:
         role = acc.get_role_name() or ""
@@ -85,6 +116,8 @@ def _read(a, acc):
         return None
     st = _states(a, acc)
     password = role == "password text"
+    if not name and role in OWN_TEXT_ROLES:
+        name = _own_text(a, acc)
     value = None
     if not password:
         try:
@@ -127,6 +160,13 @@ def _frame_for(a, xid):
     return best
 
 
+_LAST = {}  # (name, x, y, w, h) -> accessible, from the latest elements() call: scroll_into_view uses it
+
+
+def _key(d):
+    return (d.get("name"), d.get("x"), d.get("y"), d.get("w"), d.get("h"))
+
+
 def elements(hwnd, timeout_s=1.5, include_offscreen=False, max_items=2000):
     a = _mod()
     if not a:
@@ -135,6 +175,7 @@ def elements(hwnd, timeout_s=1.5, include_offscreen=False, max_items=2000):
     if frame is None:
         return []
     out, stack, deadline = [], [frame], time.time() + max(1.0, timeout_s * 3)
+    _LAST.clear()
     while stack and len(out) < max_items and time.time() < deadline:
         acc = stack.pop()
         d = _read(a, acc)
@@ -144,6 +185,7 @@ def elements(hwnd, timeout_s=1.5, include_offscreen=False, max_items=2000):
             continue  # hidden subtrees are skipped whole
         if d["w"] > 0 and d["h"] > 0 and (d["name"] or d["value"] or d["_raw_role"] not in NOISE_IF_UNNAMED):
             out.append({k: v for k, v in d.items() if not k.startswith("_")})
+            _LAST[_key(d)] = acc
         try:
             n = acc.get_child_count()
         except Exception:
@@ -189,3 +231,87 @@ def element_at(x, y):
 
 def focused():
     return None  # AT-SPI has no cheap global "focused element" query; screenctl checks the window instead
+
+
+TAB_ACTIONS = ("switch", "activate", "click", "press")  # Firefox names it "switch"; take the first one offered
+PAGE_ROLES = {"document web", "document frame", "internal frame", "embedded"}
+
+
+def _tab_accs(a, hwnd):
+    """Page-tab accessibles of a window's tab strip, the scrolled-away ones too; page content is skipped."""
+    frame = _frame_for(a, hwnd)
+    out, stack, seen = [], [frame] if frame is not None else [], 0
+    while stack and seen < 3000:
+        acc = stack.pop()
+        seen += 1
+        try:
+            role = acc.get_role_name() or ""
+        except Exception:
+            continue
+        if role == "page tab":
+            out.append(acc)
+            continue
+        if role in PAGE_ROLES:
+            continue
+        try:
+            n = min(acc.get_child_count(), 500)
+        except Exception:
+            n = 0
+        for i in reversed(range(n)):
+            try:
+                ch = acc.get_child_at_index(i)
+            except Exception:
+                ch = None
+            if ch is not None:
+                stack.append(ch)
+    return out
+
+
+def tabs(hwnd):
+    """[{name, selected}] of the window's browser tabs in strip order; [] when it has none."""
+    a = _mod()
+    if not a:
+        return []
+    out = []
+    for acc in _tab_accs(a, hwnd):
+        try:
+            out.append({"name": " ".join((acc.get_name() or "").split()),
+                        "selected": acc.get_state_set().contains(a.StateType.SELECTED)})
+        except Exception:
+            continue
+    return out
+
+
+def switch_tab(hwnd, index):
+    """Bring the index-th tab (as listed by tabs()) to the front through its own action: no pointer, so a tab
+    scrolled out of the strip or covered by its arrows is reached too. True if the action was accepted."""
+    a = _mod()
+    accs = _tab_accs(a, hwnd) if a else []
+    if not 0 <= index < len(accs):
+        return False
+    try:
+        act = accs[index].get_action_iface()
+        names = [act.get_action_name(i) for i in range(act.get_n_actions())] if act else []
+    except Exception:
+        return False
+    pick = next((names.index(n) for n in TAB_ACTIONS if n in names), 0 if names else None)
+    if pick is None:
+        return False
+    try:
+        return bool(act.do_action(pick))
+    except Exception:
+        return False
+
+
+def scroll_into_view(el):
+    """Ask the application to scroll the element into view, as a page does for "find": one jump instead
+    of dozens of wheel clicks for something screens away. False when it cannot (then the wheel does it)."""
+    a = _mod()
+    acc = _LAST.get(_key(el)) if a else None
+    if acc is None:
+        return False
+    try:
+        comp = acc.get_component_iface()
+        return bool(comp and comp.scroll_to(a.ScrollType.ANYWHERE))
+    except Exception:
+        return False
