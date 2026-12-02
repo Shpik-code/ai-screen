@@ -2,18 +2,14 @@
 
 ## 2.3.0
 
-- Background mode for Chromium browsers (off by default, switched on in the app): the ai-screen
-  extension lets the agent work in the user's open tab without the mouse and keyboard, through the
-  browser's debugger protocol and native messaging. Firefox is not supported.
-- Browsers read as text through AT-SPI (div text, lazy trees); a one-time consent switches page text on
-  (`screenctl setup`).
-- OCR (tesseract) and Pillow/python-xlib are fetched without root on first need.
-- `select window 'tab name'` finds a browser tab and switches to it.
-- Clicks avoid controls lying over the target; scrolling works in side panels and jumps to far elements.
-- `goto` refuses terminals and waits for the typed address to show up.
-- A clear warning on Wayland (only XWayland apps can be driven there).
-- Settings changed in the app go to `~/.config/ai-screen/config.json` (`%APPDATA%\ai-screen\`), read on
-  top of the skill's `config.json`: a git checkout of the skill stays clean.
+- **Background mode** (Chrome, Yandex Browser, Edge, Brave): the agent works in your open tab without
+  your mouse and keyboard, several times faster, while you keep working. Off by default; switch it on
+  in the app → Settings and add the ai-screen extension once. Firefox is not supported.
+- **Faster in browsers**: page text is read directly, the agent finds and scrolls to things in long
+  chats, side lists and other tabs by itself (`select window 'tab name'`).
+- **Installs itself**: OCR and the Python modules are fetched on first use, no `sudo` needed.
+- Safer `goto` (never types into a terminal) and a clear warning on Wayland.
+- Your settings now live in `~/.config/ai-screen/`, so `git pull` never conflicts with them.
 
 ## 2.2.1
 
