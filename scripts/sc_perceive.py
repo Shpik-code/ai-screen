@@ -130,13 +130,14 @@ def center(el):
     return el["x"] + el["w"] / 2, el["y"] + el["h"] / 2
 
 
-def format_line(i, el, to_shot):
-    """`12 button "Sign in" 640,410 120x32 [disabled] [focused] ="value"` (centre and size in shot px)."""
+def format_line(i, el, to_shot, full=False):
+    """`12 button "Sign in" 640,410 120x32 [disabled] [focused] ="value"` (centre and size in shot px).
+    full: names and values uncut (a link's whole address)."""
     cx, cy = to_shot(center(el))
     x0, y0 = to_shot((el["x"], el["y"]))
     x1, y1 = to_shot((el["x"] + el["w"], el["y"] + el["h"]))
     name = el.get("name") or ""
-    label = _quote(_clip(name, NAME_MAX)) if name else ("#" + _clip(el["aid"], 40) if el.get("aid") else '""')
+    label = _quote(" ".join(name.split()) if full else _clip(name, NAME_MAX)) if name else ("#" + _clip(el["aid"], 40) if el.get("aid") else '""')
     parts = [str(i), el.get("role") or "?", label, f"{round(cx)},{round(cy)}",
              f"{max(1, round(x1 - x0))}x{max(1, round(y1 - y0))}"]
     if not el.get("enabled", True):
@@ -147,8 +148,23 @@ def format_line(i, el, to_shot):
         parts.append("[password]")
     val = el.get("value")
     if val and not el.get("password") and norm(val) != norm(name):
-        parts.append("=" + _quote(_clip(val, VALUE_MAX)))
+        parts.append("=" + _quote(" ".join(str(val).split()) if full else _clip(val, VALUE_MAX)))
     return " ".join(parts)
+
+
+def page_of(items, offset, limit):
+    """(the items to print, a footer or None): `see`/`page` print long lists in pages, and say how to go on."""
+    offset = max(0, offset or 0)
+    shown = items[offset:offset + limit]
+    rest = len(items) - offset - len(shown)
+    if offset >= len(items) and items:
+        return [], f"… --offset {offset} is past the end: there are {len(items)} items"
+    if rest > 0:
+        return shown, (f"… shown {offset + 1}-{offset + len(shown)} of {len(items)}; {rest} more: add "
+                       f"--offset {offset + len(shown)} for the next page, or narrow with --filter/--grep/--role")
+    if offset:
+        return shown, f"… shown {offset + 1}-{offset + len(shown)} of {len(items)} (the end)"
+    return shown, None
 
 
 def _inside(p, r):
@@ -201,6 +217,14 @@ def visible_in(el, rect):
 
 def _approx(n):
     return int(round(n / 10.0) * 10) or int(round(n))
+
+
+def offscreen_distance(el, rect):
+    """How far (px) an element lies outside rect; 0 when inside."""
+    cx, cy = center(el)
+    dx = max(rect["x"] - cx, 0, cx - (rect["x"] + rect["w"]))
+    dy = max(rect["y"] - cy, 0, cy - (rect["y"] + rect["h"]))
+    return dx + dy
 
 
 def offscreen_hint(el, rect):

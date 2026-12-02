@@ -180,6 +180,7 @@ Brave, Chromium. **Firefox не поддерживается.** Пока аге�
 | `dialog_timeout_s` | сколько запрос ждёт ответа (10–600 с), без ответа — отказ |
 | `stop_hotkey` | по умолчанию `ctrl+alt+q` |
 | `overlay_idle_minutes` | через сколько минут простоя заканчивается доступ |
+| `pause_expire_hours` | через сколько часов остановка снимается сама; `0` (по умолчанию) — только вручную |
 | `mouse_speed`, `scroll_speed`, `typing_speed` | от 0,25 до 4 |
 | `overlay_style` | `cosmic`, `minimal` или `bright` |
 

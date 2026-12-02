@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.3.1
+
+- A stop now says how and when it was set ("with the Emergency stop button on 30.11 at 22:42, 17 h ago"):
+  in the agent's PAUSED error, in `doctor`, `target` and in the app. The app warns when you close it while
+  the agent is stopped, and asks to turn it back on when you open it hours later. `pause_expire_hours`
+  makes a stop lift itself (off by default).
+- Fields with an input mask (prices, phones, dates) no longer lose typed digits: digits are sent as real
+  key presses, `type --into` pastes the text if the field still shows something else, and `type --paste`
+  pastes on request. Your clipboard text is put back.
+- `see`, `page`: long lists come in pages with a clear "shown 1-150 of 400, `--offset 150`" line;
+  `--full` shows names and values uncut; `page` lists links with their whole address.
+- `find`/`reveal`: of several copies the one nearest the screen is used, and a hint that does not change
+  after scrolling is reported as a hidden copy instead of "scroll up" again.
+
 ## 2.3.0
 
 - **Background mode** (Chrome, Yandex Browser, Edge, Brave): the agent works in your open tab without

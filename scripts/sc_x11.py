@@ -11,6 +11,7 @@ from sc_common import Fail
 
 BUTTON_CODES = {"left": 1, "middle": 2, "right": 3}
 WHEEL_CODES = {"up": 4, "down": 5, "left": 6, "right": 7}
+PASTE_SETTLE_S = 0.25  # the app reads the clipboard after Ctrl+V
 
 
 def char_keysym(ch):
@@ -338,6 +339,26 @@ class Backend:
         if not ks:
             raise Fail(f"unknown key name: {name}")
         return ks
+
+    def paste_text(self, text):
+        """Ctrl+V through the clipboard with xclip or xsel (owning the X selection needs a process that
+        stays around); the clipboard's previous text is put back."""
+        import shutil
+        import subprocess
+        if shutil.which("xclip"):
+            get, put = ["xclip", "-selection", "clipboard", "-o"], ["xclip", "-selection", "clipboard", "-i"]
+        elif shutil.which("xsel"):
+            get, put = ["xsel", "--clipboard", "--output"], ["xsel", "--clipboard", "--input"]
+        else:
+            raise Fail("--paste on Linux needs xclip or xsel: sudo apt install xclip")
+        old = subprocess.run(get, capture_output=True, timeout=5)
+        subprocess.run(put, input=text.encode("utf-8"), timeout=5, check=True)
+        try:
+            self.press_combo(["Control_L", "v"])
+            time.sleep(PASTE_SETTLE_S)
+        finally:
+            if old.returncode == 0:
+                subprocess.run(put, input=old.stdout, timeout=5)
 
     def press_combo(self, names, repeat=1, check=None):
         kb = Keyboard(self.d)

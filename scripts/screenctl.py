@@ -150,7 +150,7 @@ def cmd_batch(c, args, parser):
 def cmd_target(c, args):
     raw = c.st.get("target")
     if is_paused(c.st):
-        print("PAUSED by the user (stop hotkey or the app); `screenctl resume` asks to lift it")
+        print(f"PAUSED by the user {_core.pause_reason(_core.pause_info(c.st))}; `screenctl resume` asks to lift it")
     if not raw:
         print("no target selected (defaults to the whole screen)")
         return
@@ -229,7 +229,13 @@ def cmd_doctor(args):
         "NOT AVAILABLE — requests use the plain dialog"
     print(f"app window: {kind}" + (" (running)" if app_alive() else ""))
     st = load_state()
-    print(f"paused: {'YES — the user stopped the agent; `resume` asks to lift it' if is_paused(st) else 'no'}")
+    if is_paused(st):
+        print(f"paused: YES — the user stopped the agent {_core.pause_reason(_core.pause_info(st))}; "
+              "`resume` asks to lift it")
+    else:
+        print("paused: no")
+    hours = cfg.get("pause_expire_hours", 0)
+    print(f"a stop lifts itself: {f'after {hours} h' if hours else 'never (pause_expire_hours: 0)'}")
     g = st.get("grant") or {}
     left = int(g.get("until", 0) - time.time())
     print(f"grant: {(g.get('scope') or {}).get('kind', '?')}, {left}s left" if left > 0 else "grant: none")
@@ -338,6 +344,8 @@ def build_parser():
     sp.add_argument("--role", help="only this kind of control (button, link, edit, …)")
     sp.add_argument("--limit", type=int, default=150)
     sp.add_argument("--all", action="store_true", help="also elements scrolled out of view")
+    sp.add_argument("--offset", type=int, default=0, help="skip the first N lines (the next page of a long list)")
+    sp.add_argument("--full", action="store_true", help="names and values uncut (a link's whole address)")
     sp.add_argument("--ocr", action="store_true", help="read the text by OCR even if controls are available")
     sp.add_argument("--no-activate", action="store_true")
 
@@ -345,6 +353,7 @@ def build_parser():
     sp.add_argument("query")
     sp.add_argument("--role")
     sp.add_argument("--limit", type=int, default=10)
+    sp.add_argument("--full", action="store_true", help="names and values uncut (a link's whole address)")
     sp.add_argument("--no-activate", action="store_true")
 
     sp = sub.add_parser("wait", help="wait for a condition (default 10 s); exit 4 if it is not met")
@@ -393,6 +402,9 @@ def build_parser():
                     help="how line breaks in the text are typed (shift-enter: new line in chats without sending)")
     sp.add_argument("--delay", type=int, default=None, metavar="MS",
                     help="pause between characters (default: from the typing-speed slider, 15 ms at x1)")
+    sp.add_argument("--paste", action="store_true",
+                    help="put the text in with Ctrl+V through the clipboard (fields with an input mask: prices, "
+                         "phones); with --into this happens by itself when the typed text did not stick")
     action_opts(sp, activate=False)
 
     sp = sub.add_parser("key", help="keys / combos: Tab Escape Return ctrl+a shift+Tab F5 (no Win, Alt+Tab, Alt+F4)")
@@ -427,6 +439,8 @@ def build_parser():
     sp = sub.add_parser("page", help="all text/links/buttons of the page, also scrolled-away parts, with positions")
     sp.add_argument("--grep", metavar="REGEX", help="only lines matching")
     sp.add_argument("--limit", type=int, default=400)
+    sp.add_argument("--offset", type=int, default=0, help="skip the first N lines (the next page)")
+    sp.add_argument("--full", action="store_true", help="texts uncut, links with their whole address")
     sp.add_argument("--no-activate", action="store_true")
     sp = sub.add_parser("goto", help="open an http(s) address in the target browser: Ctrl+L, address, Enter")
     sp.add_argument("url")

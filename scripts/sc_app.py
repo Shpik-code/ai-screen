@@ -296,8 +296,18 @@ def _run_webview(core, sc_ui, closer):
     import webview  # pip install pywebview
     srv, url = sc_ui.start_server(0, app_mode=True)
     try:
-        win = webview.create_window(TITLE, url, width=1440, height=920, min_size=(900, 600),
-                                    background_color="#04050D", text_select=False)
+        from sc_i18n import T
+        quit_msg = T("The agent is stopped and stays stopped after you close the app: it can do nothing until "
+                     "you press \"Resume\" here (or allow `screenctl resume`). Close anyway?",
+                     "Агент остановлен и останется на паузе после закрытия: он ничего не сможет делать, пока вы "
+                     "не нажмёте здесь «Возобновить» (или не разрешите `screenctl resume`). Всё равно закрыть?")
+        try:
+            win = webview.create_window(TITLE, url, width=1440, height=920, min_size=(900, 600),
+                                        background_color="#04050D", text_select=False,
+                                        localization={"global.quitConfirmation": quit_msg})
+        except TypeError:  # older pywebview without `localization`
+            win = webview.create_window(TITLE, url, width=1440, height=920, min_size=(900, 600),
+                                        background_color="#04050D", text_select=False)
 
         def watch_requests():
             last, native = None, _NativeWin()
@@ -320,8 +330,13 @@ def _run_webview(core, sc_ui, closer):
                 except Exception:
                     pass
                 last = rid
+                try:  # closing the app while the agent is stopped: warn that the stop stays in force
+                    win.confirm_close = core.is_paused()
+                except Exception:
+                    pass
                 if closer.should_close(bool(rid)):
                     core.log("app: the agent is finished, closing the window it opened")
+                    win.confirm_close = False
                     native.close()
                     return
                 time.sleep(0.3)

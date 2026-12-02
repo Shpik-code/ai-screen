@@ -171,6 +171,64 @@ VK.update({f"f{i}": 0x6F + i for i in range(1, 25)})
 EXTENDED = {0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2C, 0x2D, 0x2E, 0x5B, 0x5C, 0x5D, 0x6F, 0x90}
 
 
+# clipboard (type --paste): text only; the user's previous text is put back after the paste
+CF_UNICODETEXT, GMEM_MOVEABLE = 13, 0x0002
+PASTE_SETTLE_S = 0.25
+CLIPBOARD_TRIES = 20
+_GlobalAlloc = _fn(kernel32, "GlobalAlloc", wt.HGLOBAL, wt.UINT, ctypes.c_size_t)
+_GlobalLock = _fn(kernel32, "GlobalLock", ctypes.c_void_p, wt.HGLOBAL)
+_GlobalUnlock = _fn(kernel32, "GlobalUnlock", wt.BOOL, wt.HGLOBAL)
+_OpenClipboard = _fn(user32, "OpenClipboard", wt.BOOL, wt.HWND)
+_CloseClipboard = _fn(user32, "CloseClipboard", wt.BOOL)
+_EmptyClipboard = _fn(user32, "EmptyClipboard", wt.BOOL)
+_GetClipboardData = _fn(user32, "GetClipboardData", wt.HANDLE, wt.UINT)
+_SetClipboardData = _fn(user32, "SetClipboardData", wt.HANDLE, wt.UINT, wt.HANDLE)
+_IsClipboardFormatAvailable = _fn(user32, "IsClipboardFormatAvailable", wt.BOOL, wt.UINT)
+
+
+def _open_clipboard():
+    for _ in range(CLIPBOARD_TRIES):  # another program may hold it for a moment
+        if _OpenClipboard(None):
+            return
+        time.sleep(0.02)
+    raise Fail("the clipboard is busy (another program holds it); try again")
+
+
+def clipboard_text():
+    """The clipboard's text, or None when it holds no text (an image, files, nothing)."""
+    _open_clipboard()
+    try:
+        if not _IsClipboardFormatAvailable(CF_UNICODETEXT):
+            return None
+        h = _GetClipboardData(CF_UNICODETEXT)
+        p = _GlobalLock(h) if h else None
+        if not p:
+            return None
+        try:
+            return ctypes.wstring_at(p)
+        finally:
+            _GlobalUnlock(h)
+    finally:
+        _CloseClipboard()
+
+
+def set_clipboard_text(text):
+    data = (text + "\0").encode("utf-16-le")
+    h = _GlobalAlloc(GMEM_MOVEABLE, len(data))
+    p = _GlobalLock(h)
+    if not p:
+        raise Fail("could not put the text on the clipboard (out of memory)")
+    ctypes.memmove(p, data, len(data))
+    _GlobalUnlock(h)
+    _open_clipboard()
+    try:
+        _EmptyClipboard()
+        if not _SetClipboardData(CF_UNICODETEXT, h):
+            raise Fail("could not put the text on the clipboard")
+    finally:
+        _CloseClipboard()
+
+
 def _send(*inputs):
     arr = (INPUT * len(inputs))(*inputs)
     if SendInput(len(inputs), arr, ctypes.sizeof(INPUT)) != len(inputs):
@@ -482,6 +540,10 @@ class Backend:
                 _send(_vk_event(0x0D, False), _vk_event(0x0D, True))
             elif ch == "\t":
                 _send(_vk_event(0x09, False), _vk_event(0x09, True))
+            elif ch.isdigit() and ch.isascii() and VkKeyScanW(ch) == ord(ch):
+                # digits as real key presses: masked fields (prices, phones, dates) often drop the
+                # "unicode packet" input but always take what a keyboard sends
+                _send(_vk_event(ord(ch), False), _vk_event(ord(ch), True))
             else:
                 data = ch.encode("utf-16-le")
                 for k in range(0, len(data), 2):  # surrogate pairs go as two units
@@ -503,6 +565,17 @@ class Backend:
                 mods = [vk for bit, vk in ((1, VK_SHIFT), (2, VK_CONTROL), (4, VK_MENU)) if shift & bit]
                 return mods + [r & 0xFF]
         raise Fail(f"unknown key name: {name}")
+
+    def paste_text(self, text):
+        """Ctrl+V the text through the clipboard; the clipboard's previous text is put back."""
+        old = clipboard_text()
+        set_clipboard_text(text)
+        try:
+            self.press_combo(["Control_L", "v"])
+            time.sleep(PASTE_SETTLE_S)  # the app reads the clipboard after the key press
+        finally:
+            if old is not None:
+                set_clipboard_text(old)
 
     def press_combo(self, names, repeat=1, check=None):
         vks = []

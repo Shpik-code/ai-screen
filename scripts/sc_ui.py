@@ -75,7 +75,7 @@ class Panel:
         if grant.get("target") == core.target_key(raw):
             left = max(0, int(grant.get("until", 0) - time.time()))
         return {"version": core.VERSION, "backend": self.be.name, "target": raw, "resolved": tgt,
-                "name": name, "error": err, "paused": core.is_paused(c.st), "config": c.cfg,
+                "name": name, "error": err, "paused": core.is_paused(c.st), "pause": core.pause_info(c.st), "config": c.cfg,
                 "lang": __import__("sc_i18n").current(),
                 "grant_left": left, "screen": dict(zip("xywh", self.be.screen_rect())),
                 "monitors": self.be.monitors(), "can_flash": self.be.name == "x11",

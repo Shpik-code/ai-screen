@@ -30,7 +30,9 @@ Screenshot + looking at it is the slowest part. A window can almost always be re
 
 1. `see` lists the window's elements, e.g. `12 button "Sign in" 640,410 120x32 [disabled] ="value"` (centre and size
    in screenshot coordinates, ready for `click`/`move`/`highlight`). Many elements:
-   `see --filter 'mail|inbox' --role link`. Scrolled out of view too: `see --all`.
+   `see --filter 'mail|inbox' --role link`. Scrolled out of view too: `see --all`. Long lists come in
+   pages: the last line says `--offset N` for the next one. Names and values are shortened; `--full`
+   shows them whole (a link's complete address).
 2. Act **by text**, not by coordinates: `click --text 'Sign in'`, `type --into 'Email' 'a@b.com'`,
    `highlight --text 'Total' --say 'here is the sum' --point`. The element is looked up when the step
    runs, so a chain survives the page shifting. Several equal matches → an error with a list: add
@@ -113,17 +115,21 @@ Coordinates are screenshot pixels of the target (after `see`/`find` they work; a
   with keys (Firefox on Linux uses Alt+N, Chrome Ctrl+N).
   `windows [regex]`: window list (under a one-window grant only that window and its dialogs).
 - Read: `see` (window elements) · `find 'text' [--role R]` (where it is; absent: exit 4 and a hint
-  "below by ~N px") · `page [--grep RE]` (the whole browser page, below the fold too) · `url`.
+  "below by ~N px"; "does not move with the page" = a hidden copy, do not scroll for it) ·
+  `page [--grep RE]` (the whole browser page, below the fold too; links with their address `→ URL`;
+  `--offset N` for the next page, `--full` uncut) · `url`.
 - Browser: `goto URL` (http/https only) · `reveal --text T` (scroll with the wheel until T is in view).
 - Wait/check: `wait …` (up to 10 s) · `expect …` (up to 2 s, for batches): `--text T | --gone T |
   --title RE | --value FIELD TEXT | --focused ROLE | --stable`, `--timeout S`.
 - Mouse: `click X Y | --text T [--role R] [--nth N] [--count 2] [--button right]` ·
   `move X Y | --text T` · `scroll down|up|left|right [N] [--at X Y]` · `drag X1 Y1 X2 Y2` ·
   `mark --text T | X1 Y1 X2 Y2`: select text by dragging (one word: `click … --count 2`).
-- Keyboard: `type 'text' [--into FIELD] [--clear] [--enter]` · `type - <<'EOF' … EOF` for long text and
+- Keyboard: `type 'text' [--into FIELD] [--clear] [--enter] [--paste]` · `type - <<'EOF' … EOF` for long text and
   text with quotes/`$`/a leading `-` · `key Tab`, `key ctrl+a`, `key Escape --repeat 2`.
   `\n` in text = Enter (sends a chat message!): for line breaks use `--newline shift-enter`.
-  Win keys, Alt+Tab, Alt+F4, Ctrl+Esc are refused.
+  Win keys, Alt+Tab, Alt+F4, Ctrl+Esc are refused. Fields with an input mask (price, phone, date) may
+  eat typed characters: `type --into` checks the field and pastes the text instead by itself;
+  without `--into` use `--paste` (Ctrl+V through the clipboard, the user's clipboard text is put back).
 - Show what was found: `highlight --text T --say 'what it is' --point` or `highlight X Y [W H] …`
   (a glowing box for 8 s, `--seconds N`).
 - `done`: finished (a highlight still on screen finishes its time).
@@ -136,6 +142,7 @@ Coordinates are screenshot pixels of the target (after `see`/`find` they work; a
   → close the popup (`key Escape`) or `see`; "lost the keyboard focus" → click into the field;
   "outside the target" → `see`.
 - `3`: **DENIED / PAUSED / FAILSAFE**: the user refused or stopped the agent. Repeat nothing, ask in chat.
+  PAUSED says how and when the stop was set (hotkey or the app's button, date, how long ago): tell the user.
   They say "continue" → `screenctl resume` (it asks them once).
 - `4`: a `find`/`wait`/`expect` condition is not met: not an error, re-plan from what was printed.
 

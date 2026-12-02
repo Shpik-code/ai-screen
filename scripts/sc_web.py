@@ -132,14 +132,18 @@ def plan_page(c, args):
             if where is None:
                 cx, cy = to_shot(sp.center(e))
                 where = f"{cx:.0f},{cy:.0f}"
-            txt = name if len(name) <= PAGE_TEXT_MAX else name[:PAGE_TEXT_MAX - 1] + "…"
+            txt = name if getattr(args, "full", False) or len(name) <= PAGE_TEXT_MAX else name[:PAGE_TEXT_MAX - 1] + "…"
+            href = e.get("value") if e.get("role") in ("link", "hyperlink") else None
+            if href and href != name and (getattr(args, "full", False) or "://" in str(href)):
+                txt += f" → {' '.join(str(href).split())}"
             out.append(f"{e.get('role')} [{where}] {txt}")
         print(f"page: {current_url(visible) or '?'} — {len(out)} items via {src}; "
               "[x,y] = on screen (shot px), [↓ ~N px] = scroll down to see it")
-        for ln in out[:args.limit]:
+        shown, footer = sp.page_of(out, getattr(args, "offset", 0), args.limit)
+        for ln in shown:
             print(ln)
-        if len(out) > args.limit:
-            print(f"… {len(out) - args.limit} more: --grep RE or --limit N")
+        if footer:
+            print(footer)
     return Plan(T(f"Read all text of the page, including the part not scrolled to yet: {core.target_name(tgt)}.",
                   f"Прочитать весь текст страницы, включая не прокрученную часть: {core.target_name(tgt)}."),
                 run, label="page")
@@ -267,7 +271,9 @@ def reveal_to(c, t, query, role=None, nth=None, args=None):
         ms = sp.match(els, query, role, nth)
         if not ms:
             raise st.NotMet(f"«{query}» is not on this page (also not below/above); `page --grep` to look")
-        el = ms[0]
+        # of equal copies the one nearest the view: a hidden menu item far above is not where to go
+        el = ms[0] if nth else min((m for m in ms if m["score"] == ms[0]["score"]),
+                                   key=lambda m: sp.offscreen_distance(m, view))
         cy = el["y"] + el["h"] / 2
         aim = view["y"] + view["h"] * 0.4
         jumped_ok = jumped and _well_inside(el, view)  # after a jump anywhere clearly on screen is enough

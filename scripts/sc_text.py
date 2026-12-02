@@ -192,15 +192,46 @@ def _dedupe(ms):
     return out
 
 
+HINT_REPEAT_S = 300   # the same "scroll there" hint again within this time, after a scroll: a stale hint
+HINT_SAME_PX = 60
+
+
+def _scroll_hint(c, tgt, query, role, args):
+    """Where a match outside the view is, as advice; None if there is none.
+
+    Of several copies the nearest to the view is taken (a collapsed menu or a template far above the page
+    is not where to scroll). When the agent scrolled and the same hint comes back unchanged, scrolling does
+    not move that copy: it is hidden, and the advice says so instead of sending the agent round again."""
+    hidden = sp.match(read_elements(c, tgt, ocr="never", offscreen=True, args=args)[0], query, role)
+    out = [h for h in hidden if sp.offscreen_hint(h, tgt)]
+    if not out:
+        return None
+    best_score = max(h["score"] for h in out)
+    h = min((h for h in out if h["score"] == best_score), key=lambda e: sp.offscreen_distance(e, tgt))
+    hint = sp.offscreen_hint(h, tgt)
+    where, dist = hint.split(" by ~")[0], sp.offscreen_distance(h, tgt)
+    prev = c.st.get("scroll_hint") or {}
+    stale = (prev.get("q") == query and prev.get("where") == where and abs(prev.get("px", -1e9) - dist) < HINT_SAME_PX
+             and time.time() - prev.get("t", 0) < HINT_REPEAT_S and c.st.get("scrolled_at", 0) > prev.get("t", 0))
+    c.st["scroll_hint"] = {"q": query, "where": where, "px": dist, "t": time.time()}
+    c.save()
+    if stale:
+        return (f"it is reported {hint} again although the page was scrolled since: that copy does not move with "
+                f"the page, so it is hidden (a collapsed menu, a sticky header, a template), not a place to scroll "
+                f"to. `see --all --filter '{query}'` lists every copy with its place; the list may also not have "
+                "loaded it yet (scroll on, then `wait --text`)")
+    return (f"{hint}. `reveal --text '{query}'` scrolls there (click/mark/highlight --text do it by themselves)"
+            + (f"; {len(out)} copies are out of view, this is the nearest" if len(out) > 1 else ""))
+
+
 def locate(c, tgt, query, role=None, nth=None, args=None):
     """The element matching `query` now, in screen px. Fail (with a hint) if none, several or scrolled away."""
     els, src = read_elements(c, tgt, ocr="never", args=args)
     ms = sp.match(els, query, role)
     if not ms and els:  # the page reads as text: scrolled away is far likelier than painted, and cheaper to check
-        for h in sp.match(read_elements(c, tgt, ocr="never", offscreen=True, args=args)[0], query, role):
-            hint = sp.offscreen_hint(h, tgt)
-            if hint:
-                raise NotMet(f"«{query}» is not in view: {hint}. Scroll (`scroll down N --at X Y`) and retry")
+        hint = _scroll_hint(c, tgt, query, role, args)
+        if hint:
+            raise NotMet(f"«{query}» is not in view: {hint}")
     if not ms:
         ocr_els = _ocr_elements(c, tgt, args)
         ms = sp.match(ocr_els, query, None if role in (None, "text") else role) if ocr_els else []
@@ -208,12 +239,9 @@ def locate(c, tgt, query, role=None, nth=None, args=None):
             ms = sp.match(ocr_els, query)  # OCR has no roles: fall back to the text alone
         src = "ocr" if ms else src
     if not ms:
-        hidden = sp.match(read_elements(c, tgt, ocr="never", offscreen=True, args=args)[0], query, role)
-        for h in hidden:
-            hint = sp.offscreen_hint(h, tgt)
-            if hint:
-                raise NotMet(f"«{query}» is not in view: {hint}. `reveal --text '{query}'` scrolls there "
-                             "(click/mark/highlight --text do it by themselves)")
+        hint = _scroll_hint(c, tgt, query, role, args)
+        if hint:
+            raise NotMet(f"«{query}» is not in view: {hint}")
         raise NotMet(f"nothing matching «{query}»" + (f" with role {role}" if role else "")
                      + f" in the target (read via {src}). `see` lists what is there; `shot` if it is graphics")
     if nth is not None:
@@ -269,10 +297,11 @@ def plan_see(c, args):
             print("tell the user this one-time fix; until then work from images, few rounds: "
                   "action --shot, or a batch of actions ending in `shot --region X Y W H`")
             return
-        for i, e in enumerate(els[:args.limit], 1):
-            print(sp.format_line(i, e, to_shot))
-        if len(els) > args.limit:
-            print(f"… {len(els) - args.limit} more: narrow with --filter/--role or raise --limit")
+        shown, footer = sp.page_of(els, getattr(args, "offset", 0), args.limit)
+        for i, e in enumerate(shown, getattr(args, "offset", 0) + 1):
+            print(sp.format_line(i, e, to_shot, getattr(args, "full", False)))
+        if footer:
+            print(footer)
     return Plan(T(f"Read the text and controls (no screenshot): {core.target_name(tgt)}.",
                   f"Прочитать текст и элементы управления (без снимка): {core.target_name(tgt)}."), run, label="see")
 
@@ -294,7 +323,7 @@ def plan_find(c, args):
             except Fail:  # several equally good OCR hits: list them all
                 ms = _dedupe(sp.match(_ocr_elements(c, t, args), args.query))
         for i, m in enumerate(ms[:args.limit], 1):
-            print(sp.format_line(i, m, to_shot))
+            print(sp.format_line(i, m, to_shot, getattr(args, "full", False)))
         if len(ms) > args.limit:
             print(f"… {len(ms) - args.limit} more matches")
     return Plan(T(f"Find \"{args.query}\" among the elements (no screenshot): {core.target_name(tgt)}.",
@@ -453,6 +482,17 @@ def by_text(planner, what_en, what_ru):
     return plan
 
 
+def _digits_letters(s):
+    return "".join(ch for ch in str(s).casefold() if ch.isalnum())
+
+
+def sticks(typed, value):
+    """Does the field show the typed text? Masks reformat it ("15000" -> "15 000 ₽", "от 15 000"), so
+    only letters and digits are compared."""
+    want = _digits_letters(typed)
+    return not want or want in _digits_letters(value)
+
+
 def plan_type_into(type_planner, click_planner):
     """type --into FIELD [--clear]: click the field, select all if asked, type, read back."""
     def plan(c, args):
@@ -485,6 +525,8 @@ def plan_type_into(type_planner, click_planner):
             click = argparse.Namespace(cmd="click", x=x, y=y, button="left", count=1, duration=None, shot=False,
                                        wait=0, grid=False, no_activate=False, text_q=None)
             click_planner(c, click).run()
+            before = focused_in(c, t)
+            was_empty = not (before and (before.get("value") or "").strip())
             if args.clear:
                 core.ensure_focus(c)
                 c.be.press_combo(["Control_L", "a"])
@@ -492,7 +534,24 @@ def plan_type_into(type_planner, click_planner):
             type_planner(c, args).run()
             f = focused_in(c, t)
             if f and not f.get("password"):
-                print(f"field «{field}» now: «{(f.get('value') or '')[:200]}»")
+                value = f.get("value") or ""
+                if (not getattr(args, "paste", False) and "\n" not in args.text_value
+                        and not sticks(args.text_value, value) and (args.clear or was_empty)):
+                    # an input mask (price, phone, date) ate characters: replace the field's text by pasting
+                    print(f"field «{field}» took «{value[:80]}» instead of the typed text; pasting it instead")
+                    core.ensure_focus(c)
+                    c.be.press_combo(["Control_L", "a"])
+                    time.sleep(0.05)
+                    c.be.paste_text(args.text_value)
+                    if args.enter:
+                        c.be.press_combo(["Return"])
+                    core.log(f"type into «{field}»: typed text did not stick, pasted instead")
+                    time.sleep(0.15)
+                    f = focused_in(c, t) or f
+                    value = f.get("value") or ""
+                print(f"field «{field}» now: «{value[:200]}»")
+                if not sticks(args.text_value, value):
+                    print(f"note: the field shows something else than the text; check it (`see --filter '{field}'`)")
         return Plan(T(f"Click the field \"{field}\"{' and clear it' if args.clear else ''}, then: {inner.text}",
                       f"Кликнуть в поле «{field}»{' и очистить его' if args.clear else ''}, затем: {inner.text}"),
                     run, label=f"type into «{field}»")

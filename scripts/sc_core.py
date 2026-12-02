@@ -14,7 +14,7 @@ from sc_common import Denied, Fail
 import sc_i18n
 from sc_i18n import T
 
-VERSION = "2.3.0"
+VERSION = "2.3.1"
 IS_WIN = sys.platform == "win32"
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE_DIR = (os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "screenctl") if IS_WIN
@@ -129,7 +129,7 @@ def load_config():
     if cfg["confirm"] not in ("window", "each", "session"):
         cfg["confirm"] = "each"  # unknown value: fall back to the strictest mode
     for key, lo, hi, default in (("session_minutes", 1, 120, 10), ("dialog_timeout_s", 10, 600, 120),
-                                 ("overlay_idle_minutes", 1, 240, 10)):
+                                 ("overlay_idle_minutes", 1, 240, 10), ("pause_expire_hours", 0, 168, 0)):
         try:
             cfg[key] = max(lo, min(int(cfg.get(key, default)), hi))
         except (TypeError, ValueError):
@@ -198,10 +198,56 @@ def log(msg):
         f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + clean_log_text(msg) + "\n")
 
 
+def pause_info(st=None):
+    """{"since": unix time or None, "who": "hotkey" | "panel" | …} while the agent is stopped, else None."""
+    try:
+        with open(PAUSE_FILE, encoding="utf-8") as f:
+            parts = f.read().split(None, 1)
+    except FileNotFoundError:
+        if (st if st is not None else load_state()).get("paused"):
+            return {"since": None, "who": "?"}
+        return None
+    except OSError:
+        return {"since": None, "who": "?"}  # unreadable but there: still a stop
+    try:
+        since = float(parts[0])
+    except (IndexError, ValueError):
+        since = None
+    return {"since": since, "who": parts[1].strip() if len(parts) > 1 else "?"}
+
+
+def _ago(seconds):
+    m = int(seconds // 60)
+    if m < 60:
+        return f"{m} min"
+    h = m // 60
+    return f"{h} h {m % 60} min" if h < 48 else f"{h // 24} days"
+
+
+def pause_reason(info):
+    """`with the stop hotkey on 30.11 at 22:42 (17 h ago)`: how and when the user stopped the agent."""
+    how = {"hotkey": "with the stop hotkey", "panel": 'with the "Emergency stop" button in the ai-screen app'
+           }.get(info.get("who"), f"({info.get('who') or 'unknown'})")
+    since = info.get("since")
+    if not since:
+        return how
+    when = time.strftime("%d.%m at %H:%M", time.localtime(since))
+    return f"{how} on {when} ({_ago(max(0, time.time() - since))} ago)"
+
+
 def is_paused(st=None):
-    if os.path.exists(PAUSE_FILE):
-        return True
-    return bool((st if st is not None else load_state()).get("paused"))
+    info = pause_info(st)
+    if not info:
+        return False
+    hours = load_config().get("pause_expire_hours", 0)
+    if hours and info["since"] and time.time() - info["since"] > hours * 3600:
+        try:  # the user chose stops that lift themselves after so many hours
+            set_paused(False, "expired")
+            log(f"stop lifted by itself after {hours} h (pause_expire_hours): it was set {pause_reason(info)}")
+            return False
+        except OSError:
+            return True
+    return True
 
 
 def set_paused(on, who):
@@ -528,8 +574,9 @@ def to_root(c, xx, yy):
 def check_paused():
     # re-read from disk: the panel or the hotkey can stop the agent while a batch is running
     if is_paused():
-        raise Denied("PAUSED: the user stopped the agent (stop hotkey or the panel). Do not continue; "
-                     "ask the user in chat what to do (if they say continue: `screenctl resume`).")
+        info = pause_info() or {}
+        raise Denied(f"PAUSED: the user stopped the agent {pause_reason(info)}. Do not continue; tell the user "
+                     "how and when it was stopped and ask what to do (if they say continue: `screenctl resume`).")
 
 
 def failsafe(c):

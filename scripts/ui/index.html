@@ -296,7 +296,7 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;bac
     <button class="stop" id="stopBtn" title="Every next action of the agent is refused until you resume">Emergency stop</button>
   </header>
 
-  <div class="banner" id="pausedBanner">The agent is paused: all its screenshots and actions are refused now. Press "Resume" to let it ask again.</div>
+  <div class="banner" id="pausedBanner"><span>The agent is paused: all its screenshots and actions are refused now. Press "Resume" to let it ask again.</span> <b id="pauseWhen"></b></div>
 
   <div class="grid">
     <section class="card" aria-label="Choose the target">
@@ -486,6 +486,8 @@ async function loadState() {
   const sb = $("#stopBtn");
   sb.textContent = S.paused ? L("Resume") : L("Emergency stop"); sb.classList.toggle("resume", S.paused);
   $("#pausedBanner").classList.toggle("show", S.paused);
+  $("#pauseWhen").textContent = S.paused ? pauseWhen(S.pause) : "";
+  askResumeOnce();
   $("#nMon").textContent = S.monitors.length;
   const r = S.resolved;
   $("#tname").textContent = S.error ? L("Target not available") : S.name;
@@ -595,6 +597,29 @@ $("#pickBtn").onclick = async () => {
   catch (e) { toast(e.message.includes("cancel") ? L("Choice cancelled") : L("Failed: ") + e.message, true); }
   finally { $("#picking").classList.remove("show"); }
 };
+function ago(sec) {
+  const m = Math.floor(sec / 60), h = Math.floor(m / 60);
+  return m < 60 ? L("{0} min", m) : h < 48 ? L("{0} h {1} min", h, m % 60) : L("{0} days", Math.floor(h / 24));
+}
+function pauseWhen(p) {
+  if (!p) return "";
+  const how = {hotkey: L("with the stop hotkey"), panel: L("with the Emergency stop button")}[p.who] || "";
+  if (!p.since) return how ? L("Stopped {0}.", how) : "";
+  const d = new Date(p.since * 1000), pad = n => String(n).padStart(2, "0");
+  const when = `${pad(d.getDate())}.${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return L("Stopped {0} on {1} ({2} ago).", how, when, ago(Date.now() / 1000 - p.since));
+}
+let resumeAsked = false;
+async function askResumeOnce() {
+  // opened again long after a stop: the user may have forgotten it, so ask once per app start
+  if (resumeAsked || !S.paused) return;
+  resumeAsked = true;
+  const p = S.pause || {};
+  if (!p.since || Date.now() / 1000 - p.since < 3600) return;
+  if (!confirm(L("The agent was stopped {0} ago ({1}). Turn it back on?", ago(Date.now() / 1000 - p.since), pauseWhen(p)))) return;
+  try { await api("/api/pause", {paused:false}); toast(L("The agent may ask for permission again")); loadState(); loadLog(); }
+  catch (e) { toast(L("Failed: ") + e.message, true); }
+}
 $("#stopBtn").onclick = async () => {
   const p = !(S && S.paused);
   try { await api("/api/pause", {paused:p}); toast(p ? L("Agent stopped: all its requests will be refused") : L("The agent may ask for permission again")); loadState(); loadLog(); }

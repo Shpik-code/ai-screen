@@ -158,6 +158,7 @@ Defaults are in `config.json` in the skill folder. What you change in the app go
 | `dialog_timeout_s` | how long a request waits for you (10 to 600 s), no answer means no |
 | `stop_hotkey` | `ctrl+alt+q` by default |
 | `overlay_idle_minutes` | after this many idle minutes access ends |
+| `pause_expire_hours` | a stop lifts itself after this many hours; `0` (default) keeps it until you resume |
 | `mouse_speed`, `scroll_speed`, `typing_speed` | 0.25 to 4 |
 | `overlay_style` | `cosmic`, `minimal` or `bright` |
 | `background_mode` | `false` by default; switch it on in the app (below) |

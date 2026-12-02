@@ -284,7 +284,8 @@ SNAPSHOT_JS = r"""
       const r = role(e); if (!r) continue;
       const n = name(e, r);
       const pw = e.tagName === "INPUT" && (e.type || "").toLowerCase() === "password";
-      const val = r === "edit" && !pw ? clip(e.isContentEditable ? e.innerText : e.value) : "";
+      const val = r === "edit" && !pw ? clip(e.isContentEditable ? e.innerText : e.value)
+        : (r === "link" && e.href ? String(e.href).slice(0, 2000) : "");
       if (!n && !val && (r === "text" || r === "heading")) continue;
       const b = e.getBoundingClientRect();
       if (b.width < 1 || b.height < 1) continue;
@@ -441,9 +442,9 @@ def _scale(c):
     return float(c.st.get("bg_scale") or 1.0)
 
 
-def _fmt(k, el, c):
+def _fmt(k, el, c, full=False):
     s = _scale(c)
-    return sp.format_line(k, el, lambda p: (p[0] * s, p[1] * s))
+    return sp.format_line(k, el, lambda p: (p[0] * s, p[1] * s), full)
 
 
 def _where(el, snap):
@@ -483,10 +484,11 @@ def plan_see(c, tab, args):
         if args.role:
             els = [e for e in els if sp._role_ok(e["role"], args.role)]
         print(_header(snap, len(els)))
-        for k, e in enumerate(els[:args.limit], 1):
-            print(_fmt(k, e, c) + _where(e, snap))
-        if len(els) > args.limit:
-            print(f"… {len(els) - args.limit} more: narrow with --filter/--role or raise --limit")
+        shown, footer = sp.page_of(els, getattr(args, "offset", 0), args.limit)
+        for k, e in enumerate(shown, getattr(args, "offset", 0) + 1):
+            print(_fmt(k, e, c, getattr(args, "full", False)) + _where(e, snap))
+        if footer:
+            print(footer)
         if not els:
             print("no element matches (`see --all` includes the scrolled-away part)" if (rx or args.role)
                   else "the page shows no text")
@@ -501,7 +503,7 @@ def plan_find(c, tab, args):
         if not ms:
             raise _not_met(f"«{args.query}» is not on this page")
         for k, e in enumerate(ms[:args.limit], 1):
-            print(_fmt(k, e, c) + _where(e, snap))
+            print(_fmt(k, e, c, getattr(args, "full", False)) + _where(e, snap))
     return Plan(T(f"Find «{args.query}» in the tab «{tab.title}».", f"Найти «{args.query}» во вкладке «{tab.title}»."),
                 run, label=f"find «{args.query}»")
 
@@ -686,10 +688,11 @@ def plan_page(c, tab, args):
         if rx:
             els = [e for e in els if rx.search(f"{e['name']} {e.get('value') or ''}")]
         print(f"{snap['url']}\n" + _header(snap, len(els), "lines"))
-        for k, e in enumerate(els[:args.limit], 1):
-            print(_fmt(k, e, c) + _where(e, snap))
-        if len(els) > args.limit:
-            print(f"… {len(els) - args.limit} more (--grep / --limit)")
+        shown, footer = sp.page_of(els, getattr(args, "offset", 0), args.limit)
+        for k, e in enumerate(shown, getattr(args, "offset", 0) + 1):
+            print(_fmt(k, e, c, getattr(args, "full", False)) + _where(e, snap))
+        if footer:
+            print(footer)
     return Plan(T(f"Read the whole page in the tab «{tab.title}».", f"Прочитать всю страницу во вкладке «{tab.title}»."),
                 run, label="page")
 

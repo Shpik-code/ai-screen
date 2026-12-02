@@ -369,6 +369,7 @@ def plan_scroll(c, args):
             time.sleep(PRESS_PAUSE)
         c.be.wheel(args.direction, args.amount, delay=0.07 / c.cfg.get("scroll_speed", 1.0),
                    check=core.make_check(c))
+        c.st["scrolled_at"] = time.time()  # find's "scroll there" hints tell a stale hint from a fresh one
         core.log(f"scroll {args.direction} x{args.amount} at {args.at}")
         print(f"scrolled {args.direction} x{args.amount}")
         after_action(c, args)
@@ -391,6 +392,18 @@ def plan_type(c, args):
         core.failsafe(c)
         core.ensure_visible(c, core.resolve_target(c), args)
         core.ensure_focus(c)
+        if getattr(args, "paste", False):
+            check = core.make_check(c, focus_every=1)
+            check(0)
+            core.ensure_focus(c)
+            c.be.paste_text(text)
+            if args.enter:
+                core.ensure_focus(c)
+                c.be.press_combo(["Return"])
+            core.log(f"paste {len(text)} chars" + (" + Enter" if args.enter else ""))
+            print(f"pasted {len(text)} characters" + (" and pressed Enter" if args.enter else ""))
+            after_action(c, args)
+            return
         delay_ms = args.delay if args.delay is not None else 15 / c.cfg.get("typing_speed", 1.0)
         check = core.make_check(c, focus_every=8)
         lines = text.replace("\r\n", "\n").split("\n")
