@@ -14,12 +14,12 @@ while [ $# -gt 0 ]; do
 done
 
 if [ "$(cd "$src" && pwd -P)" != "$(mkdir -p "$dest" && cd "$dest" && pwd -P)" ]; then
-  # config.json holds the user's own settings (the app writes it): never shipped, kept on upgrade
+  # keep the user's config.json if this is an upgrade
   keep=""
   [ -f "$dest/config.json" ] && keep=$(cat "$dest/config.json")
   rm -rf "$dest/scripts"
   rm -rf "$dest/assets"
-  cp -R "$src/SKILL.md" "$src/README.md" "$src/README.ru.md" "$src/LICENSE" "$src/config.example.json" "$src/scripts" "$src/assets" "$src/browser-extension" "$src/install.sh" "$dest/"
+  cp -R "$src/SKILL.md" "$src/README.md" "$src/README.ru.md" "$src/LICENSE" "$src/config.json" "$src/scripts" "$src/assets" "$src/browser-extension" "$src/install.sh" "$dest/"
   [ -f "$src/install.ps1" ] && cp "$src/install.ps1" "$dest/"
   [ -n "$keep" ] && printf '%s\n' "$keep" > "$dest/config.json"
   find "$dest" -name __pycache__ -type d -exec rm -rf {} + 2>/dev/null || true

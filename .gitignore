@@ -2,5 +2,3 @@ __pycache__/
 *.pyc
 dist/
 pydeps/
-config.json
-config.json.tmp

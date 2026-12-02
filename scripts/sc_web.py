@@ -24,7 +24,8 @@ ADDRESS_NAMES = ("address and search bar", "адресная строка", "sea
 URL_RE = re.compile(r"^[a-z][a-z0-9+.-]*:(//)?\S+$|^[\w.-]+\.[a-z]{2,}(:\d+)?(/\S*)?$", re.I)
 SAFE_SCHEMES = ("http://", "https://")
 # goto types an address and presses Enter: that must land in a browser, never in a shell
-BROWSER_RE = re.compile(r"firefox|chrom|yandex|msedge|\bedge\b|brave|opera|vivaldi|librewolf|waterfox|"
+BROWSER_RE = re.compile(r"firefox|navigator|floorp|\bzen\b|thorium|cromite|mullvad.?browser|qutebrowser|midori|"
+                        r"chrom|yandex|msedge|\bedge\b|brave|opera|vivaldi|librewolf|waterfox|"
                         r"tor ?browser|epiphany|falkon|palemoon|seamonkey|browser\.exe", re.I)
 TERMINAL_RE = re.compile(r"term|alacritty|kitty|konsole|tilix|guake|terminator|wezterm|foot\b|st-256|"
                          r"cmd\.exe|powershell|pwsh|conhost|windowsterminal|putty|mintty|mobaxterm|"

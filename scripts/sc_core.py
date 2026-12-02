@@ -49,6 +49,9 @@ def config_path():
 
 
 CONFIG_FILE = config_path()
+# what the user changes in the app goes to their own file, never into the skill folder: a git checkout
+# of the skill then stays clean and `git pull` keeps working; it is read on top of CONFIG_FILE
+SETTINGS_FILE = os.environ.get("SCREENCTL_CONFIG") or user_config_path()
 
 KEEP_SHOTS = 40
 DEFAULT_MAX_SIDE = 1280  # ~1.2k vision tokens for a full window; --max raises it
@@ -112,13 +115,14 @@ def harden_state_dir():
 def load_config():
     cfg = {"confirm": "window", "session_minutes": 10, "dialog_timeout_s": 120, "mouse_glide": True,
            "stop_hotkey": "ctrl+alt+q", "overlay_idle_minutes": 10}
-    try:
-        with open(CONFIG_FILE, encoding="utf-8-sig") as f:  # PowerShell 5 writes a BOM
-            raw = json.load(f)
-        if isinstance(raw, dict):
-            cfg.update(raw)
-    except (OSError, ValueError):
-        pass
+    for path in dict.fromkeys((CONFIG_FILE, SETTINGS_FILE)):  # the skill's file, then the user's changes
+        try:
+            with open(path, encoding="utf-8-sig") as f:  # PowerShell 5 writes a BOM
+                raw = json.load(f)
+            if isinstance(raw, dict):
+                cfg.update(raw)
+        except (OSError, ValueError):
+            pass
     # there is deliberately no value that turns confirmation, the frame or the stop hotkey off
     cfg["overlay"] = True
     cfg["app_prompts"] = True
@@ -232,15 +236,21 @@ def safe_regex(pattern):
         return re.compile(re.escape(pattern), re.I)
 
 
+def wayland_note():
+    """Under Wayland, X11 reaches only XWayland apps: native windows look black and miss the input."""
+    if not IS_WIN and os.environ.get("XDG_SESSION_TYPE") == "wayland":
+        return ("this is a Wayland session: only apps running through XWayland can be seen and driven; for "
+                "everything, log in with «Ubuntu on Xorg» / «GNOME on Xorg» / «Plasma (X11)» (gear on the login screen)")
+    return None
+
+
 def get_backend():
     if IS_WIN:
         import sc_win
         return sc_win.Backend()
     if sys.platform.startswith(("linux", "freebsd", "openbsd")):
-        if not os.environ.get("DISPLAY") or os.environ.get("XDG_SESSION_TYPE") == "wayland":
-            # under Wayland, X11 sees only XWayland apps: shots of native windows are black, input misses them
-            raise Fail("this is a Wayland session: ai-screen needs X11. Tell the user: log out, pick "
-                       "«Ubuntu on Xorg» / «GNOME on Xorg» / «Plasma (X11)» with the gear on the login screen, log in")
+        if not os.environ.get("DISPLAY"):
+            raise Fail("no X11 DISPLAY (Wayland-only sessions are not supported)")
         try:
             import sc_x11
         except ImportError as e:

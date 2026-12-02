@@ -8,7 +8,7 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKIP_DIRS = {".git", "__pycache__", "dist", ".venv", "pydeps", "tests"}
-SKIP_FILES = {".DS_Store", "config.json"}  # the packer's own settings stay home
+SKIP_FILES = {".DS_Store"}
 EXECUTABLE = {"scripts/screenctl", "scripts/screenctl.py", "scripts/pack.py", "scripts/ai-screen-bridge", "install.sh"}
 
 

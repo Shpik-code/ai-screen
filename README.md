@@ -147,9 +147,9 @@ More in [SECURITY.md](SECURITY.md).
 
 ## Settings
 
-Settings live in `~/.config/ai-screen/config.json` (`%APPDATA%\ai-screen\` on Windows); a `config.json`
-in the skill folder, if there is one, wins. Defaults: `config.example.json`. Your settings are not in git,
-so `git pull` never conflicts with them. The app has a settings screen for the common ones.
+Defaults are in `config.json` in the skill folder. What you change in the app goes to your own file,
+`~/.config/ai-screen/config.json` (`%APPDATA%\ai-screen\` on Windows), which is read on top of it, so a
+`git pull` of the skill never conflicts with your settings.
 
 | key | what it does |
 |---|---|

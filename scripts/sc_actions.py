@@ -211,6 +211,8 @@ def set_target(c, t, quiet=False):
     core.log(f"select {json.dumps(t, ensure_ascii=False)}")
     if quiet:
         return
+    if core.wayland_note():
+        print("note: " + core.wayland_note(), file=sys.stderr)
     print(f"selected {t['kind']}: " + (f"0x{t['id']:x} \"{t['title']}\" " if t["kind"] == "window" else "")
           + f"{tgt['w']}x{tgt['h']} @{tgt['x']},{tgt['y']}")
 

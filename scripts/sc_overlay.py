@@ -150,7 +150,8 @@ class Controller:
     def apply_style(self):
         """Re-read config.json when it changes: the user may switch the look while the agent works."""
         try:
-            m = os.stat(self.core.CONFIG_FILE).st_mtime
+            m = max(os.stat(p).st_mtime if os.path.exists(p) else 0
+                    for p in (self.core.CONFIG_FILE, self.core.SETTINGS_FILE))
         except OSError:
             m = 0
         if m == self.cfg_mtime and self.style is not None:

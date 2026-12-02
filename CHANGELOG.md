@@ -11,7 +11,9 @@
 - `select window 'tab name'` finds a browser tab and switches to it.
 - Clicks avoid controls lying over the target; scrolling works in side panels and jumps to far elements.
 - `goto` refuses terminals and waits for the typed address to show up.
-- A clear message on Wayland; user settings are no longer in git (`config.example.json`).
+- A clear warning on Wayland (only XWayland apps can be driven there).
+- Settings changed in the app go to `~/.config/ai-screen/config.json` (`%APPDATA%\ai-screen\`), read on
+  top of the skill's `config.json`: a git checkout of the skill stays clean.
 
 ## 2.2.1
 

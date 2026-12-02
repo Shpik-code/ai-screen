@@ -81,32 +81,7 @@ class Panel:
                 "monitors": self.be.monitors(), "can_flash": self.be.name == "x11",
                 "hotkey": __import__("sc_overlay").hotkey_label(c.cfg.get("stop_hotkey", "ctrl+alt+q")),
                 "framed": c.st.get("active_until", 0) > time.time(),
-                "last_shot": (c.st.get("last_shot") or {}).get("time"),
-                "access": self._access(c, grant), "activity": self._activity()}
-
-    def _access(self, c, grant):
-        """What the agent may use right now, for the "now" strip: scope, its name, seconds left."""
-        left = int(grant.get("until", 0) - time.time())
-        if left <= 0 or core.is_paused(c.st):
-            return {"open": False}
-        scope = grant.get("scope") or grant.get("target") or {}
-        try:
-            name = core.target_name(core.resolve_target(core.probe_ctx(c, scope)))
-        except Fail:
-            name = None
-        return {"open": True, "kind": scope.get("kind"), "name": name, "left": left}
-
-    def _activity(self):
-        """The agent's last own step (not the panel's), and how long ago."""
-        for row in self.log_lines(40):
-            if row["kind"] in ("panel",):
-                continue
-            try:
-                ts = time.mktime(time.strptime(f"{row['date']} {row['time']}", "%Y-%m-%d %H:%M:%S"))
-            except ValueError:
-                continue
-            return {"text": row["text"], "kind": row["kind"], "ago": max(0, int(time.time() - ts))}
-        return None
+                "last_shot": (c.st.get("last_shot") or {}).get("time")}
 
     @_serialized
     def windows(self):
@@ -281,7 +256,7 @@ class Panel:
     def save_settings(self, body):
         import sc_overlay
         try:
-            with open(core.CONFIG_FILE, encoding="utf-8-sig") as f:
+            with open(core.SETTINGS_FILE, encoding="utf-8-sig") as f:
                 raw = json.load(f)
         except (OSError, ValueError):
             raw = {}
@@ -308,12 +283,12 @@ class Panel:
                 sc_bg.detach_all()
                 sc_bg.remove_hosts()
         if changed:
-            os.makedirs(os.path.dirname(os.path.abspath(core.CONFIG_FILE)), exist_ok=True)
-            tmp = core.CONFIG_FILE + ".tmp"
+            os.makedirs(os.path.dirname(os.path.abspath(core.SETTINGS_FILE)), exist_ok=True)
+            tmp = core.SETTINGS_FILE + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(raw, f, indent=2, ensure_ascii=False)
                 f.write("\n")
-            os.replace(tmp, core.CONFIG_FILE)
+            os.replace(tmp, core.SETTINGS_FILE)
             core.log("panel: settings changed by the user: " + ", ".join(changed))
 
     def revoke(self):

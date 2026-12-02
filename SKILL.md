@@ -16,11 +16,13 @@ If something is broken, run `screenctl doctor`. Reply to the user in their langu
 1. The agent picks a window, and the user sees an "Allow / Deny" request **once**.
 2. After "Allow" a glowing frame surrounds the window with an "agent working here · Ctrl+Alt+Q" tag.
    From then on the agent works **without questions**; the user watches the pointer glide and click.
-3. When the agent is finished it runs `done`: the frame disappears, access is closed, screenshots are deleted.
+3. When the agent is finished it runs `done`: the frame disappears, access is closed, screenshots are deleted,
+   and the ai-screen window it opened closes. Always end with `done`, also after an error.
 
 **Before starting**, tell the user in one line: "a window will pop up, please allow access to …".
-Never read or change `config.json`, the skill's files or `%LOCALAPPDATA%\screenctl` / `~/.cache/screenctl`:
-the user's consent lives there.
+Never read or change `config.json`, the user's settings (`~/.config/ai-screen/`, `%APPDATA%\ai-screen\`),
+the skill's files or `%LOCALAPPDATA%\screenctl` / `~/.cache/screenctl`: the user's consent lives there.
+`screenctl setup` changes a desktop setting: run it only when the user agreed in chat.
 
 ## Fast loop: read as text, act in batches, take screenshots only when needed
 
@@ -85,16 +87,19 @@ only the navigation, the necessary clicks and the result:
 "I want to see every step": then no `goto`/`page`/network and no browser shortcuts: click menus and
 links, scroll with the wheel (`scroll down 5 --at X Y`), search with your eyes (`see`/`find`).
 
-In both modes: inner panels (chat, lists, code) scroll only with the pointer over them
-(`scroll … --at X Y` inside the panel).
+In both modes a plain `scroll` moves what is under the pointer: for an inner panel (chat, list, code)
+give `--at X Y` inside it. `--text` steps find and scroll panels by themselves.
 
-**Background mode (only if the user switched it on in the app).** In Chrome / Yandex / Edge / Brave
-with the ai-screen extension, the steps go straight into the user's open tab: no pointer movement, the
-window may stay behind others, the user keeps working. You use the same commands; output says
-"background mode". Coordinates are then page px, and `shot` is taken by the browser in the same px, so
-`click X Y` after a `shot` still lands right. A stderr note "extension is not connected" means it runs
-with the mouse as usual; you may tell the user once that they can add the extension (app → Settings →
-Background mode). Firefox is never driven this way. Never switch the mode on yourself.
+## Background mode (browsers; only if the user switched it on)
+
+In Chrome / Yandex Browser / Edge / Brave with the ai-screen extension, the same commands go straight
+into the user's open tab: no pointer movement, the window may stay behind others, the user keeps
+working, and steps take milliseconds. Output then says "background mode"; coordinates are page px and
+`shot` is taken by the browser in the same px, so `click X Y` after a `shot` still lands right. While it
+works the browser shows its own "ai-screen is debugging this browser" bar; `done` removes it.
+A stderr note "extension is not connected" means it runs with the mouse as usual: you may mention once
+that the user can add the extension (app → Settings → Background mode). Firefox is never driven this
+way. Never switch the mode on yourself.
 
 ## Commands
 
@@ -140,6 +145,22 @@ Coordinates are screenshot pixels of the target (after `see`/`find` they work; a
 this page: links from `page` / site search over the network → `goto <address>` → `page --grep 'X'` →
 one `batch`: `reveal --text 'X'`, `mark --text 'X'`, `highlight --text 'X' --say '…' --point` →
 answer in chat with a quote → `done`. `page`/`see` empty (PDF as an image, canvas): `shot`/`zoom`.
+
+**"Change message X in a chat"** (the user asked for exactly this edit): one `see --all --filter` to find
+the chat and the message text, then one batch; `--text` scrolls the chat list and the history itself:
+```
+screenctl batch <<'EOF'
+click --text 'Dina 25'
+wait --text 'Chat: Dina 25'
+click --text 'Release call moved to Friday, 15:00' --button right
+wait --text 'Edit' --timeout 5
+click --text 'Edit'
+key ctrl+a
+type 'Release call moved to Monday, 15:00'
+key Return
+expect --text 'moved to Monday'
+EOF
+```
 
 **"I saw X somewhere"**: `select screen` (one question) → `windows` → `select window …` → `find 'X'`;
 in a browser: `see --role tabitem`, then `select window 'tab name'` → `find`.

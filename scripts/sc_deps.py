@@ -7,16 +7,11 @@ wheels are fetched from PyPI over HTTPS, checked against PyPI's sha256, and unpa
 manylinux wheels carry their own libraries, so no system libraries are needed either.
 """
 
-import hashlib
 import importlib.util
-import io
-import json
 import os
 import platform
 import sys
 import time
-import urllib.request
-import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PYDEPS = os.path.join(os.path.dirname(HERE), "pydeps")
@@ -80,6 +75,7 @@ def wheel_fits(filename, py=None, glibc=None, arch=None):
 
 
 def _get(url):
+    import urllib.request  # only when something is fetched: every command starts without the network stack
     req = urllib.request.Request(url, headers={"User-Agent": "ai-screen-deps"})
     for attempt in range(TRIES):
         try:
@@ -96,6 +92,7 @@ def _get(url):
 
 
 def _pick(project):
+    import json
     info = json.loads(_get(f"https://pypi.org/pypi/{project}/json"))
     files = [f for f in info.get("urls", []) if f.get("packagetype") == "bdist_wheel"
              and not f.get("yanked") and wheel_fits(f["filename"])]
@@ -106,6 +103,9 @@ def _pick(project):
 
 
 def _install(project):
+    import hashlib
+    import io
+    import zipfile
     f = _pick(project)
     if not f["url"].startswith("https://files.pythonhosted.org/"):
         raise OSError(f"unexpected download host for {project}: {f['url']}")
@@ -138,7 +138,7 @@ def ensure(log=None):
             got = _install(proj)
             if log:
                 log(f"deps: installed {got} into {PYDEPS}")
-        except (OSError, ValueError, KeyError, zipfile.BadZipFile) as e:
+        except Exception as e:  # offline, a bad download, an odd wheel: report it, never stop the command
             problems.append(f"{proj}: {e}")
     importlib.invalidate_caches()
     add_path()

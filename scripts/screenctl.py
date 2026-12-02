@@ -197,7 +197,10 @@ def cmd_done(c, args):
 def cmd_doctor(args):
     import importlib.util
     print(f"screenctl {_core.VERSION}  python {sys.version.split()[0]}  platform {sys.platform}")
-    print(f"config: {_core.CONFIG_FILE}")
+    if _core.wayland_note():
+        print("WARNING: " + _core.wayland_note())
+    print(f"config: {_core.CONFIG_FILE}" + (f" + your settings {_core.SETTINGS_FILE}"
+                                            if _core.SETTINGS_FILE != _core.CONFIG_FILE else ""))
     cfg = load_config()
     print(f"confirm: {cfg['confirm']}  session_minutes: {cfg['session_minutes']}  "
           f"dialog_timeout_s: {cfg['dialog_timeout_s']}  stop_hotkey: {cfg['stop_hotkey']}")
