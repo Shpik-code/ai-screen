@@ -14,7 +14,7 @@ from sc_common import Denied, Fail
 import sc_i18n
 from sc_i18n import T
 
-VERSION = "2.3.2"
+VERSION = "2.4.0"
 IS_WIN = sys.platform == "win32"
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE_DIR = (os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "screenctl") if IS_WIN
@@ -141,7 +141,9 @@ def load_config():
             cfg[k] = 1.0
     if not isinstance(cfg.get("stop_hotkey"), str) or not cfg["stop_hotkey"].strip():
         cfg["stop_hotkey"] = "ctrl+alt+q"
-    cfg.setdefault("overlay_style", "cosmic")
+    cfg.setdefault("overlay_style", "cosmic")  # kept for old configs; the look now comes from overlay_color
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", str(cfg.get("overlay_color") or "")):
+        cfg["overlay_color"] = "#8b5cf6"  # violet glow by default
     if cfg.get("language") not in ("auto", "en", "ru"):
         cfg["language"] = "auto"
     # background mode (browser extension, no mouse): only the user turns it on, in the app

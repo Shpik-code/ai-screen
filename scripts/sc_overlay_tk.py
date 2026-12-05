@@ -28,6 +28,13 @@ class TkSurface:
         self.hot_thread = None
         self.hot_tid = None
         self.hot_event = None
+        self.user32.SetWindowDisplayAffinity.argtypes = [wt.HWND, wt.DWORD]
+        self.capture_excluded = True  # until one window refuses: then screenctl hides the overlay instead
+
+    def exclude_from_capture(self, hwnd):
+        """WDA_EXCLUDEFROMCAPTURE (Windows 10 2004+): the user sees the window, screen captures do not."""
+        if not self.user32.SetWindowDisplayAffinity(hwnd, 0x11):
+            self.capture_excluded = False
 
     def top(self, bg, colorkey=None):
         tl = self.tk.Toplevel(self.root)
@@ -44,11 +51,15 @@ class TkSurface:
         self.user32.SetWindowLongW(hwnd, -20, style | 0x80000 | 0x20 | 0x80 | 0x08000000)
         if not colorkey:
             self.user32.SetLayeredWindowAttributes(hwnd, 0, 255, 2)
+        self.exclude_from_capture(hwnd)
         self.items.append(tl)
         return tl
 
     def box(self, rgb):
         return _TkBox(self, rgb)
+
+    def glow(self):
+        return _TkGlow(self)
 
     def image(self):
         return _TkImage(self)
@@ -177,6 +188,105 @@ class _TkImage(_TkBox):
 
     def show(self, x, y, *_):
         super().show(x, y, *self.size)
+
+
+class _TkGlow:
+    """One click-through layered window holding the glow with per-pixel alpha (UpdateLayeredWindow).
+
+    The picture is rendered only when the target's size or the colour changes; the breathing and
+    moving with the window only change the window's position and overall opacity."""
+
+    def __init__(self, s):
+        import ctypes
+        from ctypes import wintypes as wt
+        self.s, self.ct, self.wt = s, ctypes, wt
+        tl = s.tk.Toplevel(s.root)
+        tl.overrideredirect(True)
+        tl.attributes("-topmost", True)
+        tl.withdraw()
+        tl.update_idletasks()
+        u = s.user32
+        self.hwnd = u.GetParent(tl.winfo_id())
+        style = u.GetWindowLongW(self.hwnd, -20)  # LAYERED | TRANSPARENT | TOOLWINDOW | NOACTIVATE
+        u.SetWindowLongW(self.hwnd, -20, style | 0x80000 | 0x20 | 0x80 | 0x08000000)
+        s.exclude_from_capture(self.hwnd)
+        s.items.append(tl)
+        self.tl, self.key, self.mapped = tl, None, False
+        self.gdi = ctypes.WinDLL("gdi32")
+        self.gdi.CreateCompatibleDC.restype = wt.HDC
+        self.gdi.CreateCompatibleDC.argtypes = [wt.HDC]
+        self.gdi.CreateDIBSection.restype = wt.HBITMAP
+        self.gdi.CreateDIBSection.argtypes = [wt.HDC, ctypes.c_void_p, wt.UINT, ctypes.POINTER(ctypes.c_void_p),
+                                              wt.HANDLE, wt.DWORD]
+        self.gdi.SelectObject.restype = wt.HGDIOBJ
+        self.gdi.SelectObject.argtypes = [wt.HDC, wt.HGDIOBJ]
+        self.gdi.DeleteObject.argtypes = [wt.HGDIOBJ]
+        self.gdi.DeleteDC.argtypes = [wt.HDC]
+        u.ShowWindow.argtypes = [wt.HWND, ctypes.c_int]
+        u.GetDC.restype = wt.HDC
+        u.GetDC.argtypes = [wt.HWND]
+        u.ReleaseDC.argtypes = [wt.HWND, wt.HDC]
+
+        class BLEND(ctypes.Structure):
+            _fields_ = [("op", ctypes.c_ubyte), ("flags", ctypes.c_ubyte), ("alpha", ctypes.c_ubyte),
+                        ("fmt", ctypes.c_ubyte)]
+        self.BLEND = BLEND
+        u.UpdateLayeredWindow.argtypes = [wt.HWND, wt.HDC, ctypes.POINTER(wt.POINT), ctypes.POINTER(wt.SIZE),
+                                          wt.HDC, ctypes.POINTER(wt.POINT), wt.DWORD, ctypes.POINTER(BLEND), wt.DWORD]
+
+    def _update(self, x, y, alpha, data=None, w=0, h=0):
+        ct, wt, u, gdi = self.ct, self.wt, self.s.user32, self.gdi
+        blend = self.BLEND(0, 0, max(0, min(255, alpha)), 1)  # AC_SRC_OVER, AC_SRC_ALPHA
+        pt = wt.POINT(int(x), int(y))
+        if data is None:  # only move / change the opacity: the picture stays
+            u.UpdateLayeredWindow(self.hwnd, None, ct.byref(pt), None, None, None, 0, ct.byref(blend), 2)
+            return
+        screen = u.GetDC(None)
+        mem = gdi.CreateCompatibleDC(screen)
+        # BITMAPINFOHEADER: 32 bpp, top-down
+        bmi = (ct.c_uint32 * 10)(40, w & 0xFFFFFFFF, (-h) & 0xFFFFFFFF, 1 | (32 << 16), 0, 0, 0, 0, 0, 0)
+        bits = ct.c_void_p()
+        hbmp = gdi.CreateDIBSection(mem, bmi, 0, ct.byref(bits), None, 0)
+        try:
+            if not hbmp or not bits.value:
+                raise OSError("CreateDIBSection failed")
+            ct.memmove(bits, data, len(data))
+            old = gdi.SelectObject(mem, hbmp)
+            size, src = wt.SIZE(w, h), wt.POINT(0, 0)
+            u.UpdateLayeredWindow(self.hwnd, screen, ct.byref(pt), ct.byref(size), mem, ct.byref(src), 0,
+                                  ct.byref(blend), 2)  # ULW_ALPHA
+            gdi.SelectObject(mem, old)
+        finally:
+            if hbmp:
+                gdi.DeleteObject(hbmp)
+            gdi.DeleteDC(mem)
+            u.ReleaseDC(None, screen)
+
+    def show(self, x, y, w, h, rgb, alpha, tag=None, tag_inside=False, tag_version=0):
+        """x, y, w, h: the target; the picture reaches GLOW_OUT px around it (and the tag above it)."""
+        import sc_overlay
+        key = (int(w), int(h), rgb, tag_version, tag_inside)
+        if key != self.key:
+            data, gw, gh, self.top = sc_overlay.render_glow(int(w), int(h), rgb, tag, tag_inside)
+            self._update(x - sc_overlay.GLOW_OUT, y - sc_overlay.GLOW_OUT - self.top, alpha, data, gw, gh)
+            self.key = key
+        else:
+            self._update(x - sc_overlay.GLOW_OUT, y - sc_overlay.GLOW_OUT - self.top, alpha)
+        if not self.mapped:
+            # SW_SHOWNA: shown without activating it; Tk's deiconify would take the focus from the target
+            self.s.user32.ShowWindow(self.hwnd, 8)
+            self.mapped = True
+
+    def dim(self):
+        """Fully transparent for a moment (a screen capture); show() brings it back as it was."""
+        if self.mapped and self.key is not None:
+            self.s.user32.UpdateLayeredWindow(self.hwnd, None, None, None, None, None, 0,
+                                              self.ct.byref(self.BLEND(0, 0, 0, 1)), 2)
+
+    def hide(self):
+        if self.mapped:
+            self.s.user32.ShowWindow(self.hwnd, 0)
+            self.mapped = False
 
 
 class _TkRing(_TkBox):

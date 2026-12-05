@@ -245,13 +245,11 @@ class Panel:
     def settings(self):
         import sc_overlay
         cfg = core.load_config()
-        style = cfg.get("overlay_style") if cfg.get("overlay_style") in sc_overlay.STYLES else "cosmic"
         import sc_bg
-        return {**{k: cfg[k] for k in core.SPEED_KEYS}, "overlay_style": style,
+        return {**{k: cfg[k] for k in core.SPEED_KEYS}, "overlay_color": cfg["overlay_color"].lower(),
                 "language": cfg["language"], "lang": __import__("sc_i18n").current(),
                 "background_mode": cfg["background_mode"], "bg": sc_bg.status(),
-                "styles": [{"key": k, "name": T(*v["name"]), "outer": v["outer"], "inner": v["inner"], "hl": v["hl"],
-                            "comets": bool(v["comets"])} for k, v in sc_overlay.STYLES.items()]}
+                "colors": [{"hex": h, "name": T(*n)} for h, n in sc_overlay.COLOR_PRESETS]}
 
     def save_settings(self, body):
         import sc_overlay
@@ -267,9 +265,10 @@ class Panel:
                 if raw.get(k) != v:
                     raw[k] = v
                     changed.append(f"{k}={v}")
-        if body.get("overlay_style") in sc_overlay.STYLES and raw.get("overlay_style") != body["overlay_style"]:
-            raw["overlay_style"] = body["overlay_style"]
-            changed.append(f"overlay_style={body['overlay_style']}")
+        color = str(body.get("overlay_color") or "").lower()
+        if re.fullmatch(r"#[0-9a-f]{6}", color) and raw.get("overlay_color") != color:
+            raw["overlay_color"] = color
+            changed.append(f"overlay_color={color}")
         if body.get("language") in ("auto", "en", "ru") and raw.get("language", "auto") != body["language"]:
             raw["language"] = body["language"]
             changed.append(f"language={body['language']}")

@@ -181,7 +181,7 @@ Brave, Chromium. **Firefox не поддерживается.** Пока аге�
 | `stop_hotkey` | по умолчанию `ctrl+alt+q` |
 | `overlay_idle_minutes` | через сколько минут простоя заканчивается доступ |
 | `mouse_speed`, `scroll_speed`, `typing_speed` | от 0,25 до 4 |
-| `overlay_style` | `cosmic`, `minimal` или `bright` |
+| `overlay_color` | цвет свечения вокруг окна агента, по умолчанию `#8b5cf6` (фиолетовый); меняется и в настройках приложения |
 
 В Windows `pip install "ai-screen[ocr] @ git+https://github.com/Shpik-code/ai-screen"` заметно ускоряет OCR.
 

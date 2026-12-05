@@ -159,7 +159,7 @@ Defaults are in `config.json` in the skill folder. What you change in the app go
 | `stop_hotkey` | `ctrl+alt+q` by default |
 | `overlay_idle_minutes` | after this many idle minutes access ends |
 | `mouse_speed`, `scroll_speed`, `typing_speed` | 0.25 to 4 |
-| `overlay_style` | `cosmic`, `minimal` or `bright` |
+| `overlay_color` | colour of the glow around the agent's window, `#8b5cf6` (violet) by default; also in the app's settings |
 | `background_mode` | `false` by default; switch it on in the app (below) |
 
 ### Background mode (browsers)

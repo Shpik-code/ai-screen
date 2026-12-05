@@ -35,6 +35,14 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xdotool
           AI_SCREEN_X11_GUARD_TEST=1 xvfb-run -a python -m unittest tests.test_guard -v 2>&1 | tee guard.out
           ! grep -q "skipped" guard.out   # the real X11 tests must have run
+      - name: Window glow on a real X server, with and without a compositor
+        if: runner.os == 'Linux'
+        run: |
+          set -o pipefail
+          sudo apt-get install -y -qq xcompmgr
+          AI_SCREEN_X11_GLOW_TEST=plain xvfb-run -a python -m unittest tests.test_glow_x11 -v 2>&1 | tee glow1.out
+          xvfb-run -a bash -c 'xcompmgr & sleep 1; AI_SCREEN_X11_GLOW_TEST=composited python -m unittest tests.test_glow_x11 -v' 2>&1 | tee glow2.out
+          ! grep -q "skipped" glow1.out glow2.out
       - name: Installed entry points
         shell: bash
         run: |

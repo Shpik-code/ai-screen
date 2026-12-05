@@ -217,6 +217,18 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;bac
 .style .demo .c{position:absolute;height:3px;width:22px;top:9px;left:40px;border-radius:2px}
 .style b{display:block;font-size:13px}
 .style span{color:var(--muted);font-size:11.5px}
+.glowset{display:grid;grid-template-columns:220px 1fr;gap:16px;align-items:center}
+.glowdemo{position:relative;height:120px;border-radius:12px;background:#0b0f24;overflow:hidden;
+  box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--gc) 75%,white),inset 0 0 26px 6px var(--gc);animation:breathe 2.6s ease-in-out infinite}
+.glowdemo i{position:absolute;left:22px;height:9px;border-radius:2px;background:rgba(203,213,225,.22)}
+@keyframes breathe{0%,100%{opacity:.72}50%{opacity:1}}
+.swatches{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.sw{width:34px;height:34px;border-radius:50%;border:2px solid transparent;background:var(--c);cursor:pointer;
+  box-shadow:0 0 12px color-mix(in srgb,var(--c) 60%,transparent);padding:0}
+.sw.sel{border-color:#fff;box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 45%,transparent),0 0 16px var(--c)}
+.custom{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px;cursor:pointer}
+.custom input{width:38px;height:34px;border:0;padding:0;background:none;cursor:pointer}
+@media (max-width:700px){.glowset{grid-template-columns:1fr}}
 .saved{color:var(--green);font-size:12.5px;opacity:0;transition:opacity .3s}
 .saved.show{opacity:1}
 
@@ -384,8 +396,14 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;bac
     <div id="sliders"></div>
     <h3>Language</h3>
     <div class="styles" id="langs"></div>
-    <h3>Window frame and highlight</h3>
-    <div class="styles" id="styles"></div>
+    <h3>Glow around the agent's window</h3>
+    <div class="glowset">
+      <div class="glowdemo" id="glowDemo"><i style="top:26px;width:120px"></i><i style="top:46px;width:90px"></i><i style="top:66px;width:105px"></i></div>
+      <div>
+        <div class="swatches" id="colors"></div>
+        <div class="hint" id="colorName"></div>
+      </div>
+    </div>
     <h3>Background mode</h3>
     <div class="bgmode">
       <label class="toggle"><input type="checkbox" id="bgOn"><span class="knob"></span><b>Work in the browser without the mouse</b></label>
@@ -675,7 +693,7 @@ async function openSettings() {
     r.oninput = () => { SET[s.key] = sync(); queueSave(); };
     r.ondblclick = () => { r.value = 0.5; SET[s.key] = sync(); queueSave(); };
   }
-  renderStyles(); renderLangs(); renderBg();
+  renderColors(); renderLangs(); renderBg();
   $("#sheet").classList.add("show");
 }
 function renderLangs() {
@@ -686,17 +704,26 @@ $("#langs").addEventListener("click", (e) => {
   const b = e.target.closest("[data-lang]"); if (!b) return;
   SET.language = b.dataset.lang; renderLangs(); queueSave(true);
 });
-function renderStyles() {
-  $("#styles").innerHTML = SET.styles.map(st => `<button class="style ${st.key === SET.overlay_style ? "sel" : ""}" data-style="${st.key}">
-      <div class="demo"><div class="w" style="border:2px solid ${rgb(st.outer)};box-shadow:inset 0 0 0 1px ${rgb(st.inner)}"></div>
-        <div class="t"></div><div class="h" style="border:2px solid ${rgb(st.hl)};box-shadow:0 0 10px ${rgb(st.hl)}"></div>
-        ${st.comets ? `<div class="c" style="background:${rgb(st.inner)};box-shadow:0 0 8px ${rgb(st.inner)}"></div>` : ""}</div>
-      <b>${esc(st.name)}</b><span>${st.comets ? L("with running lights") : L("no animation")}</span></button>`).join("");
+function renderColors() {
+  const cur = (SET.overlay_color || "#8b5cf6").toLowerCase();
+  const preset = SET.colors.find(c => c.hex === cur);
+  $("#colors").innerHTML = SET.colors.map(c => `<button class="sw ${c.hex === cur ? "sel" : ""}" style="--c:${c.hex}" data-color="${c.hex}" title="${esc(c.name)}"></button>`).join("")
+    + `<label class="custom"><input type="color" id="colorPick" value="${cur}">${esc(L("Your colour"))}</label>`;
+  $("#colorName").textContent = preset ? preset.name : L("Your colour") + " " + cur;
+  $("#glowDemo").style.setProperty("--gc", cur);
 }
-$("#styles").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-style]"); if (!b) return;
-  SET.overlay_style = b.dataset.style; renderStyles(); queueSave();
+$("#colors").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-color]"); if (!b) return;
+  SET.overlay_color = b.dataset.color; renderColors(); queueSave();
 });
+$("#colors").addEventListener("input", (e) => {
+  if (e.target.id !== "colorPick") return;
+  SET.overlay_color = e.target.value.toLowerCase();
+  $("#glowDemo").style.setProperty("--gc", SET.overlay_color);
+  $("#colorName").textContent = L("Your colour") + " " + SET.overlay_color;
+  queueSave();
+});
+$("#colors").addEventListener("change", (e) => { if (e.target.id === "colorPick") renderColors(); });
 function browserName(ua) {
   return /YaBrowser/.test(ua) ? L("Yandex Browser") : /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" :
     /Vivaldi/.test(ua) ? "Vivaldi" : /Chrome\//.test(ua) ? "Chrome / Chromium" : L("a browser");
@@ -720,7 +747,7 @@ $("#bgCopy").onclick = async () => {
 function queueSave(reload) {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => {
-    const body = {overlay_style: SET.overlay_style, language: SET.language, background_mode: !!SET.background_mode};
+    const body = {overlay_color: SET.overlay_color, language: SET.language, background_mode: !!SET.background_mode};
     for (const s of SLIDERS) body[s.key] = SET[s.key];
     try { await api("/api/settings", body); $("#saved").classList.add("show"); setTimeout(() => $("#saved").classList.remove("show"), 1200); loadLog();
       if (reload) setTimeout(() => location.reload(), 300); }

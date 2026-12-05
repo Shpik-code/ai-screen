@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.4.0
+
+- **A soft glow instead of the frame.** The window the agent works in is outlined by a thin light edge
+  and a glow that fades smoothly into the window and slowly breathes. Violet by default; pick another
+  colour (six ready ones or any of your own) in the app's settings, it changes at once.
+- The "agent working here" tag is part of the glow and never drifts away from the window.
+- No more blinking while the agent works: the checks after each action ignore the window's edge
+  instead of hiding the overlay, and a screenshot only makes the glow see-through for a moment.
+- The glow no longer takes the keyboard focus from the agent's window when it appears.
+- Linux: the same glow with a compositor (GNOME, KDE, Xfce…); without one, a thin frame in that colour.
+  Checked on a real X server in CI.
+- `overlay_style` is replaced by `overlay_color`.
+
 ## 2.3.2
 
 - **A stop no longer locks the agent out.** Ctrl+Alt+Q or the app's stop button cuts off what the agent

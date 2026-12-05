@@ -9,5 +9,5 @@
   "mouse_speed": 1.0,
   "scroll_speed": 1.0,
   "typing_speed": 1.0,
-  "overlay_style": "cosmic"
+  "overlay_color": "#8b5cf6"
 }

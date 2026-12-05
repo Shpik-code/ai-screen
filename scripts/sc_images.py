@@ -40,8 +40,8 @@ class overlay_hidden:
     def __enter__(self):
         self.req = None
         import sc_overlay
-        if not sc_overlay.is_running(core):
-            return self
+        if not sc_overlay.is_running(core) or sc_overlay.capture_excluded(core):
+            return self  # nothing on screen, or the overlay is invisible to captures already
         self.req = os.path.join(core.STATE_DIR, "capture.req")
         ack = os.path.join(core.STATE_DIR, "capture.ack")
         with open(self.req, "w") as f:
@@ -181,12 +181,37 @@ def changed_box(a, b):
     return frac, diff.getbbox()
 
 
+GLOW_MARGIN = 60  # px of the window's edge the Windows glow (and its tag) may cover
+
+
+def _stable_area(c, rect):
+    """Windows: the glow lies on the window's edge band and breathes; leave that band out instead of
+    hiding the overlay for every check (which made it blink after each action)."""
+    import sc_overlay
+    hl = c.st.get("highlight") or {}
+    if not sc_overlay.glow_in_use(core) or hl.get("until", 0) >= time.time():
+        return rect, True  # a pulsing highlight may sit anywhere: hide the overlay then
+    m = GLOW_MARGIN
+    if rect["w"] <= 3 * m or rect["h"] <= 3 * m:
+        return rect, True
+    return dict(rect, x=rect["x"] + m, y=rect["y"] + m, w=rect["w"] - 2 * m, h=rect["h"] - 2 * m), False
+
+
+class _nothing:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+
 def wait_stable(c, rect, max_ms):
     """Wait until the area stops changing (~250 ms still), at most max_ms. Returns (ms waited, settled)."""
     t0 = time.time()
     deadline = t0 + max(0, max_ms) / 1000
     prev, still_since, settled = None, None, False
-    with overlay_hidden():  # on X11 the animated frame would never look still
+    rect, hide = _stable_area(c, rect)
+    with overlay_hidden() if hide else _nothing():  # on X11 the animated frame would never look still
         while True:
             core.check_paused()
             cur = _thumb(_grab_raw(c, rect))
