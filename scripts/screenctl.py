@@ -46,9 +46,9 @@ from sc_text import NotMet  # noqa: E402
 import sc_core as _core  # noqa: E402
 
 
-def grab(c, rect):  # lazy: Pillow is loaded only by commands that make images
+def grab(c, rect, hide=True):  # lazy: Pillow is loaded only by commands that make images
     import sc_images
-    return sc_images.grab(c, rect)
+    return sc_images.grab(c, rect, hide)
 
 
 def decode_input(data):

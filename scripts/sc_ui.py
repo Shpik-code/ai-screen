@@ -130,7 +130,7 @@ class Panel:
             if img is None and "hidden" in r.get("state", []):
                 return None
         if img is None:
-            img = core.grab(self.ctx(), r)
+            img = core.grab(self.ctx(), r, hide=False)
         img.thumbnail((side, side), Image.LANCZOS)
         buf = io.BytesIO()
         img.convert("RGB").save(buf, "JPEG", quality=82)

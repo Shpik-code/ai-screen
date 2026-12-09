@@ -69,6 +69,71 @@ class GlowPictureTest(unittest.TestCase):
         self.assertEqual(pixel(data, W, sc_overlay.GLOW_OUT + 2, sc_overlay.GLOW_OUT + 8)[3], 255)
 
 
+class CaptureRoutingTest(unittest.TestCase):
+    """A shot of a window on X11 must not hide the glow (it blinked) unless it has to."""
+
+    class Ctx:
+        sx, sy, sw, sh = 0, 0, 1920, 1080
+
+        def __init__(self, be, target=None):
+            self.be = be
+            self.st = {"target": target or {"kind": "window", "id": 42}}
+
+    class Backend:
+        def __init__(self, clean):
+            self.clean, self.plain = clean, 0
+
+        def clean_grab(self, wid, rect):
+            return self.clean
+
+        def grab(self, bbox):
+            from PIL import Image
+            self.plain += 1
+            return Image.new("RGB", (bbox[2] - bbox[0], bbox[3] - bbox[1]), (1, 2, 3))
+
+    def run_grab(self, clean, target=None):
+        import sc_images
+        from unittest import mock
+        be, hid = self.Backend(clean), []
+
+        class Hidden:
+            def __enter__(self):
+                hid.append(1)
+
+            def __exit__(self, *_):
+                return False
+
+        rect = {"x": 10, "y": 20, "w": 30, "h": 40}
+        with mock.patch.object(sc_overlay, "is_running", return_value=True), \
+                mock.patch.object(sc_images, "overlay_hidden", Hidden):
+            img = sc_images.grab(self.Ctx(be, target), rect)
+        return img, be, hid
+
+    def test_clean_picture_is_used_without_hiding(self):
+        from PIL import Image
+        clean = Image.new("RGB", (30, 40), (9, 9, 9))
+        img, be, hid = self.run_grab(clean)
+        self.assertIs(img, clean)
+        self.assertEqual((hid, be.plain), ([], 0))
+
+    def test_falls_back_to_hiding_when_not_possible(self):
+        img, be, hid = self.run_grab(None)
+        self.assertEqual((hid, be.plain), ([1], 1))
+        self.assertEqual(img.size, (30, 40))
+
+    def test_previews_never_touch_the_overlay(self):
+        import sc_images
+        from unittest import mock
+        be = self.Backend(None)
+        with mock.patch.object(sc_images, "overlay_hidden", side_effect=AssertionError("hid the overlay")):
+            img = sc_images.grab(self.Ctx(be), {"x": 10, "y": 20, "w": 30, "h": 40}, hide=False)
+        self.assertEqual((be.plain, img.size), (1, (30, 40)))
+
+    def test_screen_target_always_hides(self):
+        img, be, hid = self.run_grab(object(), {"kind": "screen"})
+        self.assertEqual((hid, be.plain), ([1], 1))
+
+
 class SettingsTest(StateDirCase):
     def test_colour_saved_only_when_valid(self):
         import json

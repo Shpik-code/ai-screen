@@ -77,7 +77,28 @@ def _grab_raw(c, rect):
     return full
 
 
-def grab(c, rect):
+def _clean_grab(c, rect):
+    """X11, a window target: the window's own pixels, so the overlay is not in the picture and need not be
+    hidden. None when that is not possible (no overlay running, no compositor, a menu or dialog above)."""
+    t = c.st.get("target") or {}
+    if t.get("kind") != "window" or not hasattr(c.be, "clean_grab"):
+        return None
+    import sc_overlay
+    if not sc_overlay.is_running(core):
+        return None  # nothing to hide: the plain grab is already clean
+    try:
+        return c.be.clean_grab(t["id"], rect)
+    except Exception:
+        return None
+
+
+def grab(c, rect, hide=True):
+    """`hide=False` is for the app's own previews: they need not be clean, so they never touch the overlay."""
+    if not hide:
+        return _grab_raw(c, rect)
+    img = _clean_grab(c, rect)
+    if img is not None:
+        return img
     with overlay_hidden():
         return _grab_raw(c, rect)
 
@@ -210,11 +231,14 @@ def wait_stable(c, rect, max_ms):
     t0 = time.time()
     deadline = t0 + max(0, max_ms) / 1000
     prev, still_since, settled = None, None, False
+    clean = _clean_grab(c, rect) is not None  # the window's own pixels: no glow in them, nothing to hide
+    full = rect
     rect, hide = _stable_area(c, rect)
-    with overlay_hidden() if hide else _nothing():  # on X11 the animated frame would never look still
+    with overlay_hidden() if hide and not clean else _nothing():  # on X11 the animated frame would never look still
         while True:
             core.check_paused()
-            cur = _thumb(_grab_raw(c, rect))
+            cur = _clean_grab(c, full) if clean else None
+            cur = _thumb(cur if cur is not None else _grab_raw(c, rect))
             now = time.time()
             if prev is not None and prev.size == cur.size and changed_box(prev, cur)[0] < UNCHANGED_FRACTION:
                 still_since = still_since or now

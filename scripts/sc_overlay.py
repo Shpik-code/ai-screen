@@ -525,10 +525,16 @@ class X11Surface:
             self._pixels[rgb] = self.scr.default_colormap.alloc_color(*(v * 257 for v in rgb)).pixel
         return self._pixels[rgb]
 
+    def mark(self, win):
+        from Xlib import Xatom
+        from sc_common import OVERLAY_PROP
+        win.change_property(self.d.intern_atom(OVERLAY_PROP), Xatom.CARDINAL, 32, [1])
+
     def window(self, bg):
         X = self.X
         win = self.root.create_window(-100, -100, 1, 1, 0, self.scr.root_depth, X.InputOutput, X.CopyFromParent,
                                       background_pixel=bg, override_redirect=True)
+        self.mark(win)
         if self.has_shape:  # click-through: an empty input region
             win.shape_rectangles(self.shape.SO.Set, self.shape.SK.Input, X.Unsorted, 0, 0, [])
         self.items.append(win)
@@ -667,6 +673,7 @@ class _XGlow:
         self.cmap = s.root.create_colormap(vid, X.AllocNone)
         self.w = s.root.create_window(-100, -100, 1, 1, 0, 32, X.InputOutput, vid, colormap=self.cmap,
                                       border_pixel=0, background_pixel=0, override_redirect=True)
+        s.mark(self.w)
         if s.has_shape:
             self.w.shape_rectangles(s.shape.SO.Set, s.shape.SK.Input, X.Unsorted, 0, 0, [])
         self.opacity_atom = s.d.intern_atom("_NET_WM_WINDOW_OPACITY")

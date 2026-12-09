@@ -408,6 +408,85 @@ class Backend:
         ox, oy = c["x"] - (-f.x), c["y"] - (-f.y)  # client area inside the frame: drop decorations
         return img.crop((ox, oy, ox + c["w"], oy + c["h"]))
 
+    def _top_frame(self, wid):
+        frame = self._win(wid)
+        while True:
+            parent = frame.query_tree().parent
+            if not parent or parent.id == self.root.id:
+                return frame
+            frame = parent
+
+    def above(self, wid, rect):
+        """The windows drawn over `rect` above the target, bottom to top, not counting the overlay's own
+        (menus, tooltips and dialogs are pixels the agent must see). A string when that cannot be told."""
+        from sc_common import OVERLAY_PROP
+        frame = self._top_frame(wid)
+        kids = list(self.root.query_tree().children)  # bottom to top
+        ids = [k.id for k in kids]
+        if frame.id not in ids:
+            return "the target's frame is not a child of the root"
+        x0, y0, x1, y1 = rect["x"], rect["y"], rect["x"] + rect["w"], rect["y"] + rect["h"]
+        out = []
+        for w in kids[ids.index(frame.id) + 1:]:
+            try:
+                a = w.get_attributes()
+                if a.map_state != X.IsViewable or a.win_class == X.InputOnly:
+                    continue
+                if self._prop(w, OVERLAY_PROP) is not None:
+                    continue
+                g = w.get_geometry()
+            except Exception as e:
+                return f"could not inspect a window above ({type(e).__name__})"  # unsure: take the safe path
+            if g.x < x1 and g.x + g.width > x0 and g.y < y1 and g.y + g.height > y0:
+                if g.border_width:
+                    return f"a window above 0x{w.id:x} has a border"
+                out.append((w, g))
+        return out
+
+    def _layer(self, w, g):
+        """What one window draws, as RGBA (a 32-bit window carries its own alpha); None when unreadable."""
+        from PIL import Image
+        try:
+            pm = w.composite_name_window_pixmap()
+            try:
+                raw = pm.get_image(0, 0, g.width, g.height, X.ZPixmap, 0xFFFFFFFF)
+            finally:
+                pm.free()
+        except Exception:
+            return None
+        if g.depth == 32:
+            return Image.frombytes("RGBa", (g.width, g.height), raw.data, "raw", "BGRa").convert("RGBA")
+        return Image.frombytes("RGB", (g.width, g.height), raw.data, "raw", "BGRX").convert("RGBA")
+
+    def clean_grab(self, wid, rect):
+        """`rect` (screen pixels) of the target window as the window itself draws it, or None when that is
+        not possible: no compositor, the window is minimised, the area leaves the window. Windows drawn over
+        it (menus, tooltips, dialogs) are painted on top, as the screen shows them.
+        The overlay is never in this picture, so it need not be hidden (which made it blink)."""
+        c = self.describe(wid)
+        if rect["x"] < c["x"] or rect["y"] < c["y"] or rect["x"] + rect["w"] > c["x"] + c["w"] \
+                or rect["y"] + rect["h"] > c["y"] + c["h"]:
+            return None
+        if self._top_frame(wid).get_attributes().map_state != X.IsViewable:
+            return None  # minimised: the server would answer BadMatch to the pixmap request
+        over = self.above(wid, rect)
+        if isinstance(over, str):
+            return None
+        img = self.window_image(wid)
+        if img is None or img.size != (c["w"], c["h"]) or img.getbbox() is None:
+            return None  # nothing or all black: the compositor gave no pixels
+        x, y = rect["x"] - c["x"], rect["y"] - c["y"]
+        out = img.crop((x, y, x + rect["w"], y + rect["h"])).convert("RGBA")
+        for w, g in over:  # what lies over the window, in stacking order, as the screen would show it
+            layer = self._layer(w, g)
+            if layer is None:
+                return None
+            ix0, iy0 = max(g.x, rect["x"]), max(g.y, rect["y"])
+            ix1, iy1 = min(g.x + g.width, rect["x"] + rect["w"]), min(g.y + g.height, rect["y"] + rect["h"])
+            piece = layer.crop((ix0 - g.x, iy0 - g.y, ix1 - g.x, iy1 - g.y))
+            out.alpha_composite(piece, (ix0 - rect["x"], iy0 - rect["y"]))
+        return out.convert("RGB")
+
     def outline(self, rect, t=4):
         """A frame around rect that stays until the returned function is called."""
         scr = self.d.screen()

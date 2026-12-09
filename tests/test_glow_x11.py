@@ -42,6 +42,39 @@ class RealX11Glow(unittest.TestCase):
         g.hide()
         s.flush()
 
+    def test_clean_grab_leaves_the_overlay_out(self):
+        if MODE != "composited":
+            self.skipTest("the window's own pixels need a compositor")
+        sc_overlay, s = self.surface()
+        X = s.X
+        target = s.root.create_window(100, 100, 300, 200, 0, s.scr.root_depth, X.InputOutput, X.CopyFromParent,
+                                      background_pixel=s.pixel((220, 20, 20)))
+        target.map()
+        bar = s.window(s.pixel((20, 20, 220)))  # an overlay window, tagged by the surface itself
+        bar.configure(x=100, y=100, width=300, height=40)
+        bar.map()
+        s.flush()
+        time.sleep(1.0)
+        rect = {"x": 100, "y": 100, "w": 300, "h": 200}
+        try:
+            from PIL import ImageGrab
+            self.assertEqual(ImageGrab.grab().convert("RGB").getpixel((150, 110)), (20, 20, 220))  # on the screen
+            img = s.backend.clean_grab(target.id, rect)
+            self.assertIsNotNone(img)
+            self.assertEqual(img.getpixel((50, 10)), (220, 20, 20))  # but not in the window's own picture
+            menu = s.root.create_window(150, 150, 100, 80, 0, s.scr.root_depth, X.InputOutput, X.CopyFromParent,
+                                        background_pixel=s.pixel((20, 200, 20)), override_redirect=True)
+            menu.map()
+            s.flush()
+            time.sleep(0.5)
+            img = s.backend.clean_grab(target.id, rect)  # a menu above is painted on, the overlay still is not
+            self.assertIsNotNone(img)
+            self.assertEqual(img.getpixel((100, 100)), (20, 200, 20))  # the menu
+            self.assertEqual(img.getpixel((50, 10)), (220, 20, 20))  # the window, no overlay
+        finally:
+            target.destroy()
+            s.flush()
+
 
 if __name__ == "__main__":
     unittest.main()
